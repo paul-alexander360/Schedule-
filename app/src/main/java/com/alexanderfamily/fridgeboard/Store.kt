@@ -2,6 +2,7 @@ package com.alexanderfamily.fridgeboard
 
 import android.content.Context
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -19,6 +20,8 @@ class Store(context: Context) {
         private set
     var calendarMode: String = "week"
         private set
+    var hiddenCals: Set<Long> = emptySet()
+        private set
 
     init {
         load()
@@ -30,6 +33,8 @@ class Store(context: Context) {
             val o = JSONObject(file.readText())
             look = o.optString("look", "chalk").takeIf { it == "chalk" || it == "paper" } ?: "chalk"
             calendarMode = o.optString("mode", "week").takeIf { it in MODES } ?: "week"
+            val h = o.optJSONArray("hiddenCals")
+            hiddenCals = if (h == null) emptySet() else (0 until h.length()).map { h.optLong(it) }.toSet()
         } catch (e: Exception) {
             Log.w("FridgeBoard", "settings.json could not be read; keeping a copy and starting fresh", e)
             file.copyTo(File(dir, "settings.bad-${System.currentTimeMillis()}.json"), overwrite = true)
@@ -46,11 +51,17 @@ class Store(context: Context) {
         save()
     }
 
+    fun setHiddenCals(v: Set<Long>) {
+        hiddenCals = v
+        save()
+    }
+
     private fun save() {
         val o = JSONObject()
             .put("version", 1)
             .put("look", look)
             .put("mode", calendarMode)
+            .put("hiddenCals", JSONArray(hiddenCals.toList()))
         val tmp = File(dir, "settings.json.tmp")
         tmp.writeText(o.toString(2))
         if (!tmp.renameTo(file)) {

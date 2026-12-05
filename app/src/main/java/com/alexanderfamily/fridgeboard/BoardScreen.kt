@@ -41,7 +41,20 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
+import java.time.LocalTime
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
@@ -77,10 +90,12 @@ fun Modifier.panel(r: Dp = 16.dp, highlight: Boolean = false): Modifier {
 private fun weekStart(d: LocalDate) = d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
 @Composable
-fun BoardScreen(mode: String, onMode: (String) -> Unit) {
+fun BoardScreen(mode: String, onMode: (String) -> Unit, cal: CalState) {
     val look = LocalLook.current
+    val ctx = LocalContext.current
     val today = LocalDate.now()
     var cur by remember { mutableStateOf(today) }
+    var detail by remember { mutableStateOf<Ev?>(null) }
 
     val start: LocalDate
     val days: Int
@@ -101,6 +116,17 @@ fun BoardScreen(mode: String, onMode: (String) -> Unit) {
     } else {
         "${start.format(short)} – ${start.plusDays(days - 1L).format(short)}"
     }
+
+    val from = if (start.isBefore(today)) start else today
+    val lastDay = start.plusDays(days - 1L)
+    val to = if (lastDay.isAfter(today)) lastDay else today
+    val events by produceState(emptyMap<LocalDate, List<Ev>>(), from, to, cal.version, cal.hidden, cal.permission) {
+        value = withContext(Dispatchers.IO) { CalendarRepo.events(ctx, from, to, cal.hidden) }
+    }
+    val calendars by produceState(emptyList<CalInfo>(), cal.version, cal.permission) {
+        value = withContext(Dispatchers.IO) { CalendarRepo.calendars(ctx) }
+    }
+    val onTap: (Ev) -> Unit = { detail = it }
 
     fun step(dir: Int) {
         cur = when {
@@ -164,7 +190,7 @@ fun BoardScreen(mode: String, onMode: (String) -> Unit) {
                         .then(if (narrow) Modifier.width(minGrid) else Modifier.fillMaxWidth())
                 ) {
                     if (mode == "month") {
-                        MonthGrid(start, days, cur.monthValue, today)
+                        MonthGrid(start, days, cur.monthValue, today, events)
                     } else {
                         for (r in 0 until rows) {
                             Row(
@@ -173,17 +199,19 @@ fun BoardScreen(mode: String, onMode: (String) -> Unit) {
                             ) {
                                 for (c in 0 until 7) {
                                     val d = start.plusDays((r * 7 + c).toLong())
-                                    DayBox(d, d == today, showMonth = days > 7 || mode == "next7", big = rows == 1)
+                                    DayBox(d, d == today, showMonth = days > 7 || mode == "next7", big = rows == 1, events[d].orEmpty(), onTap)
                                 }
                             }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            TodayPanel(stack)
+            ColorKey(calendars.filter { it.id !in cal.hidden })
+            Spacer(Modifier.height(10.dp))
+            TodayPanel(stack, events[today].orEmpty(), cal, onTap)
         }
     }
+    detail?.let { EventDialog(it) { detail = null } }
 }
 
 /** The navigation bar: one outlined bar of equal-height buttons with thin dividers. */
@@ -218,7 +246,10 @@ fun NavBar(items: List<String>, selected: Int, thickBefore: Int, onClick: (Int) 
 }
 
 @Composable
-private fun RowScope.DayBox(d: LocalDate, isToday: Boolean, showMonth: Boolean, big: Boolean) {
+private fun RowScope.DayBox(
+    d: LocalDate, isToday: Boolean, showMonth: Boolean, big: Boolean,
+    evs: List<Ev>, onTap: (Ev) -> Unit,
+) {
     val look = LocalLook.current
     val tint = if (isToday) look.accent else look.panelMute
     Column(Modifier.weight(1f).fillMaxHeight().panel(16.dp, highlight = isToday).padding(6.dp)) {
@@ -227,9 +258,117 @@ private fun RowScope.DayBox(d: LocalDate, isToday: Boolean, showMonth: Boolean, 
             Text(dn, style = body(13.sp, 800, tint))
             Text("${d.dayOfMonth}", style = chalk(if (big) 30.sp else 24.sp, if (isToday) look.accent else look.panelInk))
         }
-        Spacer(Modifier.weight(1f))
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (e in evs) EvChip(e, onTap)
+        }
+        Spacer(Modifier.height(6.dp))
         DinnerBox()
     }
+}
+
+/** Short time like 9am, 2:30pm. */
+fun fmtT(t: LocalTime): String {
+    val h = t.hour % 12
+    val hh = if (h == 0) 12 else h
+    val ap = if (t.hour < 12) "am" else "pm"
+    return if (t.minute == 0) "$hh$ap" else "$hh:${"%02d".format(t.minute)}$ap"
+}
+
+fun timeText(e: Ev): String {
+    val s = e.start ?: return "All day"
+    val f = e.end
+    return if (f != null && f != s) "${fmtT(s)}–${fmtT(f)}" else fmtT(s)
+}
+
+/** One appointment on a day: magnet colour bar, title in chalk, time underneath. */
+@Composable
+private fun EvChip(e: Ev, onTap: (Ev) -> Unit) {
+    val look = LocalLook.current
+    val c = Color(e.color)
+    val paper = !look.shadow
+    val bg = if (paper) c else lerp(look.panel, c, 0.16f)
+    val title = if (paper) Color.White else look.panelInk
+    val sub = if (paper) Color.White.copy(alpha = 0.9f) else lerp(c, Color.White, 0.45f)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(panelShape(11.dp))
+            .background(bg)
+            .clickable { onTap(e) }
+            .padding(start = 4.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+    ) {
+        if (!paper) {
+            Box(Modifier.width(5.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(c))
+        }
+        Column(Modifier.padding(start = if (paper) 4.dp else 6.dp)) {
+            Text(e.title, style = chalk(15.sp, title))
+            Text(timeText(e), style = body(12.sp, 700, sub), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (e.location.isNotBlank()) {
+                Text(
+                    "at " + e.location.substringBefore(",").trim(),
+                    style = body(12.sp, 700, if (paper) sub else look.panelMute),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Which colour is which calendar. */
+@Composable
+private fun ColorKey(cals: List<CalInfo>) {
+    if (cals.isEmpty()) return
+    val look = LocalLook.current
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (c in cals) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(Color(c.color)))
+                Spacer(Modifier.width(6.dp))
+                Text(c.name, style = body(14.sp, 800, look.ink))
+            }
+        }
+    }
+}
+
+/** Tap an appointment: the details, with directions when it has a place. */
+@Composable
+private fun EventDialog(e: Ev, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text("Close", style = body(16.sp, 800, Color(0xFF263C50))) } },
+        dismissButton = {
+            if (e.location.isNotBlank()) {
+                TextButton(onClick = {
+                    val u = Uri.parse("https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + Uri.encode(e.location))
+                    try {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {
+                    }
+                }) { Text("Directions", style = body(16.sp, 800, Color(0xFF263C50))) }
+            }
+        },
+        title = { Text(e.title, style = chalk(26.sp, Color(0xFF2B2319))) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(timeText(e).replace("–", " to "), style = body(22.sp, 900, Color(0xFF2B2319)))
+                Text(
+                    e.date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault())),
+                    style = body(16.sp, 800, Color(0xFF5A4A35)),
+                )
+                if (e.location.isNotBlank()) Text(e.location, style = body(16.sp, 700, Color(0xFF2B2319)))
+                if (e.notes.isNotBlank()) Text(e.notes.trim(), style = body(15.sp, 500, Color(0xFF5A4A35)))
+            }
+        },
+    )
 }
 
 @Composable
@@ -248,7 +387,7 @@ private fun DinnerBox() {
 }
 
 @Composable
-private fun ColumnScope.MonthGrid(start: LocalDate, days: Int, month: Int, today: LocalDate) {
+private fun ColumnScope.MonthGrid(start: LocalDate, days: Int, month: Int, today: LocalDate, events: Map<LocalDate, List<Ev>>) {
     val look = LocalLook.current
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (i in 0 until 7) {
@@ -272,7 +411,22 @@ private fun ColumnScope.MonthGrid(start: LocalDate, days: Int, month: Int, today
                         .panel(12.dp, highlight = now)
                         .padding(6.dp)
                 ) {
-                    Text("${d.dayOfMonth}", style = chalk(20.sp, if (now) look.accent else look.panelInk))
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("${d.dayOfMonth}", style = chalk(20.sp, if (now) look.accent else look.panelInk))
+                        val evs = events[d].orEmpty()
+                        for (e in evs.take(3)) {
+                            Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.width(4.dp).fillMaxHeight().background(Color(e.color)))
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    e.title + (e.start?.let { " " + fmtT(it) } ?: ""),
+                                    style = body(13.sp, 700, look.panelInk),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (evs.size > 3) Text("+${evs.size - 3} more", style = body(12.sp, 800, look.panelMute))
+                    }
                 }
             }
         }
@@ -281,16 +435,16 @@ private fun ColumnScope.MonthGrid(start: LocalDate, days: Int, month: Int, today
 
 /** Bottom row: Tonight's dinner (25%) and Still today (75%). Stacked on narrow screens. */
 @Composable
-private fun TodayPanel(stack: Boolean) {
+private fun TodayPanel(stack: Boolean, todays: List<Ev>, cal: CalState, onTap: (Ev) -> Unit) {
     if (stack) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             DinnerCard(Modifier.fillMaxWidth().heightIn(min = 100.dp))
-            StillTodayCard(Modifier.fillMaxWidth().heightIn(min = 120.dp))
+            StillTodayCard(Modifier.fillMaxWidth().heightIn(min = 120.dp), todays, cal, onTap, oneColumn = true)
         }
     } else {
         Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             DinnerCard(Modifier.weight(1f).fillMaxHeight())
-            StillTodayCard(Modifier.weight(3f).fillMaxHeight())
+            StillTodayCard(Modifier.weight(3f).fillMaxHeight(), todays, cal, onTap, oneColumn = false)
         }
     }
 }
@@ -306,14 +460,60 @@ private fun DinnerCard(modifier: Modifier) {
 }
 
 @Composable
-private fun StillTodayCard(modifier: Modifier) {
+private fun StillTodayCard(modifier: Modifier, todays: List<Ev>, cal: CalState, onTap: (Ev) -> Unit, oneColumn: Boolean) {
     val look = LocalLook.current
+    val now = LocalTime.now()
+    val left = todays.filter { ev -> val s = ev.start; s == null || !(ev.end ?: s).isBefore(now) }.take(6)
     Column(modifier.panel().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text("Still today", style = body(14.sp, 800, look.panelMute))
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "Your Google Calendar appointments will show here once it’s connected in a coming update.",
-            style = body(16.sp, 700, look.panelInk),
-        )
+        Spacer(Modifier.height(4.dp))
+        when {
+            !cal.permission -> {
+                Text(
+                    if (cal.askedAndDenied) "Calendar access is turned off. Turn on Calendars for Fridge Board in its app settings."
+                    else "Connect Google Calendar to see today’s appointments here.",
+                    style = body(16.sp, 700, look.panelInk),
+                )
+                Spacer(Modifier.height(6.dp))
+                SmallButton(if (cal.askedAndDenied) "Open app settings" else "Connect Google Calendar") {
+                    if (cal.askedAndDenied) cal.openAppSettings() else cal.connect()
+                }
+            }
+            left.isEmpty() -> Text("Nothing else on the calendar today.", style = body(16.sp, 700, look.panelMute))
+            else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+                for (pair in left.chunked(if (oneColumn) 1 else 2)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        for (e in pair) {
+                            Row(
+                                Modifier.weight(1f).clickable { onTap(e) }.padding(vertical = 5.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(e.color)))
+                                Spacer(Modifier.width(8.dp))
+                                Text(e.title, style = body(16.sp, 800, look.panelInk), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                Spacer(Modifier.width(8.dp))
+                                Text(e.start?.let { fmtT(it) } ?: "All day", style = body(16.sp, 800, look.panelMute))
+                            }
+                        }
+                        if (pair.size == 1 && !oneColumn) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A plain button in the board's accent colour. */
+@Composable
+fun SmallButton(label: String, onClick: () -> Unit) {
+    val look = LocalLook.current
+    Box(
+        Modifier
+            .clip(panelShape(12.dp))
+            .background(look.accent)
+            .clickable { onClick() }
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+    ) {
+        Text(label, style = body(16.sp, 900, if (look.shadow) look.panel else Color.White))
     }
 }
