@@ -111,6 +111,8 @@ fun SettingsScreen(lookKey: String, onLook: (String) -> Unit, cal: CalState) {
             )
         }
 
+        UpdateCard()
+
         Spacer(Modifier.height(8.dp))
         Text("Version ${BuildConfig.VERSION_NAME}", style = body(14.sp, 800, look.mute))
     }

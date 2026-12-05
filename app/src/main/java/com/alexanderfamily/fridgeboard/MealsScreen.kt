@@ -230,34 +230,51 @@ fun MealsScreen() {
     }
 }
 
-/** One meal box on the Meals page. Saves when you leave the box or tap Done. */
+/**
+ * One meal box on the Meals page. Saves when you leave the box or tap Done.
+ * While the box is in use, saved recipes and meals show underneath as buttons to tap.
+ */
 @Composable
 private fun MealField(d: LocalDate, slot: String, value: String, modifier: Modifier) {
     val look = LocalLook.current
     val ms = LocalMeals.current
     var text by remember(d, slot, value) { mutableStateOf(value) }
     var focused by remember { mutableStateOf(false) }
-    fun commit() {
-        if (text.trim() != value) ms.set(ms.data.withDay(d, ms.data.day(d).with(slot, text)).withAutoRecipes())
+    fun commit(v: String = text) {
+        if (v.trim() != value) ms.set(ms.data.withDay(d, ms.data.day(d).with(slot, v)).withAutoRecipes())
     }
-    OutlinedTextField(
-        value = text,
-        onValueChange = { text = it },
-        singleLine = true,
-        label = { Text(SLOT_LABEL[slot] ?: slot) },
-        textStyle = body(17.sp, 800, look.panelInk),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { commit() }),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = look.panelInk, unfocusedTextColor = look.panelInk,
-            focusedBorderColor = look.accent, unfocusedBorderColor = look.navLine,
-            focusedLabelColor = look.accent, unfocusedLabelColor = look.panelMute, cursorColor = look.accent,
-        ),
-        modifier = modifier.onFocusChanged {
-            if (focused && !it.isFocused) commit()
-            focused = it.isFocused
-        },
-    )
+    Column(modifier) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            singleLine = true,
+            label = { Text(SLOT_LABEL[slot] ?: slot) },
+            textStyle = body(17.sp, 800, look.panelInk),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { commit() }),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = look.panelInk, unfocusedTextColor = look.panelInk,
+                focusedBorderColor = look.accent, unfocusedBorderColor = look.navLine,
+                focusedLabelColor = look.accent, unfocusedLabelColor = look.panelMute, cursorColor = look.accent,
+            ),
+            modifier = Modifier.fillMaxWidth().onFocusChanged {
+                if (focused && !it.isFocused) commit()
+                focused = it.isFocused
+            },
+        )
+        if (focused) {
+            val q = text.trim().lowercase()
+            val sug = ms.data.names().filter { it.lowercase() != q && (q.isEmpty() || it.lowercase().contains(q)) }.take(12)
+            if (sug.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (n in sug) Chip(n) { text = n; commit(n) }
+                }
+            }
+        }
+    }
 }
 
 private fun copyLastWeek(d0: MealData, week: LocalDate): MealData {
