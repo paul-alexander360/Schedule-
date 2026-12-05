@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -102,6 +103,7 @@ private fun Header(onPick: (Screen) -> Unit) {
         }
     }
     var open by remember { mutableStateOf(false) }
+    val small = LocalConfiguration.current.screenWidthDp < 600
     val time = now.format(DateTimeFormatter.ofPattern("h:mm", Locale.getDefault()))
     val date = now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()))
 
@@ -137,8 +139,8 @@ private fun Header(onPick: (Screen) -> Unit) {
                 DropdownMenuItem(text = { MenuText("Settings") }, onClick = { open = false; onPick(Screen.Settings) })
             }
         }
-        Text(time, style = TextStyle(fontFamily = Kalam, fontWeight = FontWeight.Bold, fontSize = 44.sp, color = look.ink))
-        Text(date, style = TextStyle(fontFamily = Kalam, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = look.ink))
+        Text(time, style = TextStyle(fontFamily = Kalam, fontWeight = FontWeight.Bold, fontSize = if (small) 34.sp else 44.sp, color = look.ink))
+        Text(date, style = TextStyle(fontFamily = Kalam, fontWeight = FontWeight.Bold, fontSize = if (small) 20.sp else 28.sp, color = look.ink))
         Spacer(Modifier.width(1.dp))
     }
 }
