@@ -117,7 +117,7 @@ fun BoardScreen(mode: String, onMode: (String) -> Unit) {
         val short = maxHeight < 560.dp
         // Narrow screens (a phone held upright): the days keep a readable width
         // and the week scrolls sideways.
-        val minGrid = if (mode == "month") 7 * 100.dp + 6 * 6.dp else 7 * 130.dp + 6 * 8.dp
+        val minGrid = if (mode == "month") 100.dp * 7 + 6.dp * 6 else 130.dp * 7 + 8.dp * 6
         val narrow = maxWidth - 48.dp < minGrid
         val stack = maxWidth < 600.dp
         val rows = days / 7
