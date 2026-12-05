@@ -7,8 +7,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -77,7 +75,6 @@ private fun Chip(label: String, on: Boolean = false, onClick: () -> Unit) {
 }
 
 /** Tap a dinner box or Tonight's dinner: plan the day's meals. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MealDialog(date: LocalDate, onClose: () -> Unit) {
     val ms = LocalMeals.current
@@ -153,12 +150,12 @@ fun MealDialog(date: LocalDate, onClose: () -> Unit) {
                 val sug = ms.data.names().filter { it.lowercase() != q && (q.isEmpty() || it.lowercase().contains(q)) }.take(8)
                 if (sug.isNotEmpty()) {
                     Text("Saved meals", style = body(14.sp, 800, Mute))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (n in sug) Chip(n) { text[active] = n }
                     }
                 }
                 Text("Making extra? Also eat this dinner on", style = body(14.sp, 800, Mute))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (i in 1..6) {
                         val x = date.plusDays(i.toLong())
                         val on = x in also
