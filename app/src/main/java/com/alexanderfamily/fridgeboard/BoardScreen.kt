@@ -4,6 +4,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -106,44 +111,78 @@ fun BoardScreen(mode: String, onMode: (String) -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp)) {
-        Text(title, style = body(28.sp, 900, look.ink))
-        Spacer(Modifier.height(8.dp))
-        NavBar(
-            items = MODE_LABELS.map { it.second } + listOf("‹", "Today", "›"),
-            selected = MODE_LABELS.indexOfFirst { it.first == mode },
-            thickBefore = MODE_LABELS.size,
-            onClick = { i ->
-                if (i < MODE_LABELS.size) {
-                    val m = MODE_LABELS[i].first
-                    if (m == "next7") cur = today
-                    onMode(m)
-                } else {
-                    step(i - MODE_LABELS.size - 1)
-                }
-            },
-        )
-        Spacer(Modifier.height(10.dp))
-        Column(Modifier.weight(1f).fillMaxWidth()) {
-            if (mode == "month") {
-                MonthGrid(start, days, cur.monthValue, today)
-            } else {
-                val rows = days / 7
-                for (r in 0 until rows) {
-                    Row(
-                        Modifier.weight(1f).fillMaxWidth().padding(bottom = if (r < rows - 1) 8.dp else 0.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        for (c in 0 until 7) {
-                            val d = start.plusDays((r * 7 + c).toLong())
-                            DayBox(d, d == today, showMonth = days > 7 || mode == "next7", big = rows == 1)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Short screens (a phone held sideways): the whole board scrolls up and down,
+        // and the day boxes keep a comfortable height.
+        val short = maxHeight < 560.dp
+        // Narrow screens (a phone held upright): the days keep a readable width
+        // and the week scrolls sideways.
+        val minGrid = if (mode == "month") 7 * 100.dp + 6 * 6.dp else 7 * 130.dp + 6 * 8.dp
+        val narrow = maxWidth - 48.dp < minGrid
+        val stack = maxWidth < 600.dp
+        val rows = days / 7
+        val shortHeight = when {
+            mode == "month" -> 24.dp + 110.dp * rows
+            rows > 1 -> 260.dp * rows + 8.dp * (rows - 1)
+            else -> 340.dp
+        }
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = 24.dp, vertical = 12.dp)
+        ) {
+            Text(title, style = body(if (stack) 22.sp else 28.sp, 900, look.ink))
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                NavBar(
+                    items = MODE_LABELS.map { it.second } + listOf("‹", "Today", "›"),
+                    selected = MODE_LABELS.indexOfFirst { it.first == mode },
+                    thickBefore = MODE_LABELS.size,
+                    onClick = { i ->
+                        if (i < MODE_LABELS.size) {
+                            val m = MODE_LABELS[i].first
+                            if (m == "next7") cur = today
+                            onMode(m)
+                        } else {
+                            step(i - MODE_LABELS.size - 1)
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .then(if (short) Modifier.height(shortHeight) else Modifier.weight(1f))
+                    .then(if (narrow) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxHeight()
+                        .then(if (narrow) Modifier.width(minGrid) else Modifier.fillMaxWidth())
+                ) {
+                    if (mode == "month") {
+                        MonthGrid(start, days, cur.monthValue, today)
+                    } else {
+                        for (r in 0 until rows) {
+                            Row(
+                                Modifier.weight(1f).fillMaxWidth().padding(bottom = if (r < rows - 1) 8.dp else 0.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                for (c in 0 until 7) {
+                                    val d = start.plusDays((r * 7 + c).toLong())
+                                    DayBox(d, d == today, showMonth = days > 7 || mode == "next7", big = rows == 1)
+                                }
+                            }
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(14.dp))
+            TodayPanel(stack)
         }
-        Spacer(Modifier.height(14.dp))
-        TodayPanel()
     }
 }
 
@@ -240,23 +279,41 @@ private fun ColumnScope.MonthGrid(start: LocalDate, days: Int, month: Int, today
     }
 }
 
-/** Bottom row: Tonight's dinner (25%) and Still today (75%). */
+/** Bottom row: Tonight's dinner (25%) and Still today (75%). Stacked on narrow screens. */
 @Composable
-private fun TodayPanel() {
+private fun TodayPanel(stack: Boolean) {
+    if (stack) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            DinnerCard(Modifier.fillMaxWidth().heightIn(min = 100.dp))
+            StillTodayCard(Modifier.fillMaxWidth().heightIn(min = 120.dp))
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            DinnerCard(Modifier.weight(1f).fillMaxHeight())
+            StillTodayCard(Modifier.weight(3f).fillMaxHeight())
+        }
+    }
+}
+
+@Composable
+private fun DinnerCard(modifier: Modifier) {
     val look = LocalLook.current
-    Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.weight(1f).fillMaxHeight().panel().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text("Tonight’s dinner", style = body(14.sp, 800, look.panelMute))
-            Spacer(Modifier.height(6.dp))
-            Text("Not planned yet", style = chalk(30.sp, look.panelInk))
-        }
-        Column(Modifier.weight(3f).fillMaxHeight().panel().padding(horizontal = 16.dp, vertical = 12.dp)) {
-            Text("Still today", style = body(14.sp, 800, look.panelMute))
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "Your Google Calendar appointments will show here once it’s connected in a coming update.",
-                style = body(16.sp, 700, look.panelInk),
-            )
-        }
+    Column(modifier.panel().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text("Tonight’s dinner", style = body(14.sp, 800, look.panelMute))
+        Spacer(Modifier.height(6.dp))
+        Text("Not planned yet", style = chalk(30.sp, look.panelInk))
+    }
+}
+
+@Composable
+private fun StillTodayCard(modifier: Modifier) {
+    val look = LocalLook.current
+    Column(modifier.panel().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text("Still today", style = body(14.sp, 800, look.panelMute))
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Your Google Calendar appointments will show here once it’s connected in a coming update.",
+            style = body(16.sp, 700, look.panelInk),
+        )
     }
 }
