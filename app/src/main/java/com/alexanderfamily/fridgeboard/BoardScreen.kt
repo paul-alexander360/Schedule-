@@ -519,7 +519,8 @@ private fun DinnerCard(modifier: Modifier, onMeal: (LocalDate) -> Unit) {
     val look = LocalLook.current
     val today = LocalDate.now()
     val m = LocalMeals.current.data.day(today)
-    Column(modifier.panel().clickable { onMeal(today) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+    // Just lists today's meals. Plan meals by tapping a day's Dinner box.
+    Column(modifier.panel().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text("Tonight’s dinner", style = body(14.sp, 800, look.panelMute))
         Spacer(Modifier.height(6.dp))
         Text(m.dinner.ifBlank { "Not planned yet" }, style = chalk(30.sp, look.panelInk), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -555,7 +556,10 @@ private fun StillTodayCard(modifier: Modifier, todays: List<Ev>, cal: CalState, 
                 }
             }
             left.isEmpty() -> Text("Nothing else on the calendar today.", style = body(16.sp, 700, look.panelMute))
-            else -> Column(Modifier.verticalScroll(rememberScrollState())) {
+            // A bounded height: this card can sit inside the board's own up-and-down scroll
+            // (phone sideways, keyboard open, or the crash box showing), and a scroll inside
+            // a scroll with no height limit closes the app.
+            else -> Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                 for (pair in left.chunked(if (oneColumn) 1 else 2)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         for (e in pair) {
