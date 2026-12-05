@@ -1,6 +1,19 @@
 package com.alexanderfamily.fridgeboard
 
+import android.Manifest
+import android.content.Intent
+import android.database.ContentObserver
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.CalendarContract
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalContext
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -60,8 +73,65 @@ class MainActivity : ComponentActivity() {
 
 enum class Screen { Calendar, Settings }
 
+/** What the screens need to know about Google Calendar. */
+data class CalState(
+    val permission: Boolean,
+    val askedAndDenied: Boolean,
+    val version: Int,
+    val hidden: Set<Long>,
+    val connect: () -> Unit,
+    val openAppSettings: () -> Unit,
+    val setHidden: (Set<Long>) -> Unit,
+)
+
 @Composable
 fun App(store: Store) {
+    val ctx = LocalContext.current
+    var calPerm by remember { mutableStateOf(CalendarRepo.hasPermission(ctx)) }
+    var denied by remember { mutableStateOf(false) }
+    var calVersion by remember { mutableIntStateOf(0) }
+    var hidden by remember { mutableStateOf(store.hiddenCals) }
+    val askCal = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        calPerm = ok
+        denied = !ok
+        calVersion++
+    }
+    // Refresh when Android syncs new calendar changes, and once a minute.
+    DisposableEffect(calPerm) {
+        val obs = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                calVersion++
+            }
+        }
+        if (calPerm) {
+            try {
+                ctx.contentResolver.registerContentObserver(CalendarContract.CONTENT_URI, true, obs)
+            } catch (_: Exception) {
+            }
+        }
+        onDispose { ctx.contentResolver.unregisterContentObserver(obs) }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            calPerm = CalendarRepo.hasPermission(ctx)
+            calVersion++
+        }
+    }
+    val cal = CalState(
+        permission = calPerm,
+        askedAndDenied = denied,
+        version = calVersion,
+        hidden = hidden,
+        connect = { askCal.launch(Manifest.permission.READ_CALENDAR) },
+        openAppSettings = {
+            val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(i)
+        },
+        setHidden = { hidden = it; store.setHiddenCals(it); calVersion++ },
+    )
+
     var lookKey by remember { mutableStateOf(store.look) }
     var mode by remember { mutableStateOf(store.calendarMode) }
     var screen by remember { mutableStateOf(Screen.Calendar) }
@@ -82,10 +152,12 @@ fun App(store: Store) {
                 Screen.Calendar -> BoardScreen(
                     mode = mode,
                     onMode = { mode = it; store.setCalendarMode(it) },
+                    cal = cal,
                 )
                 Screen.Settings -> SettingsScreen(
                     lookKey = lookKey,
                     onLook = { lookKey = it; store.setLook(it) },
+                    cal = cal,
                 )
             }
         }
