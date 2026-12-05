@@ -102,14 +102,7 @@ fun SettingsScreen(lookKey: String, onLook: (String) -> Unit, cal: CalState) {
 
         DriveCard()
 
-        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().panel().padding(16.dp)) {
-            Text("Coming next", style = body(15.sp, 800, look.panelMute))
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "The shopping list, then family photos and the slideshow.",
-                style = body(16.sp, 700, look.panelInk),
-            )
-        }
+        SlideshowCard()
 
         UpdateCard()
 
@@ -357,5 +350,41 @@ private fun SavedField(label: String, value: String, hint: String, onSave: (Stri
                 SmallButton("Save") { onSave(text) }
             }
         }
+    }
+}
+
+private val IDLES = listOf(0 to "Never", 2 to "2 min", 5 to "5 min", 10 to "10 min", 15 to "15 min", 30 to "30 min")
+private val SECS = listOf(8 to "8 sec", 12 to "12 sec", 20 to "20 sec", 30 to "30 sec", 60 to "1 min")
+
+/** When the slideshow starts by itself and how long each photo stays. */
+@Composable
+private fun SlideshowCard() {
+    val look = LocalLook.current
+    val show = LocalShow.current ?: return
+    val p = show.prefs
+    Column(
+        Modifier.widthIn(max = 640.dp).fillMaxWidth().panel().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Slideshow", style = body(20.sp, 900, look.panelInk))
+        Text("Start the slideshow after no one taps for", style = body(15.sp, 800, look.panelMute))
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            NavBar(
+                items = IDLES.map { it.second },
+                selected = IDLES.indexOfFirst { it.first == p.idle },
+                thickBefore = -1,
+                onClick = { show.setPrefs(p.copy(idle = IDLES[it].first)) },
+            )
+        }
+        Text("Each photo shows for", style = body(15.sp, 800, look.panelMute))
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            NavBar(
+                items = SECS.map { it.second },
+                selected = SECS.indexOfFirst { it.first == p.secs },
+                thickBefore = -1,
+                onClick = { show.setPrefs(p.copy(secs = SECS[it].first)) },
+            )
+        }
+        Text("Add photos from the menu: Photos. Tap anywhere to leave the slideshow.", style = body(14.sp, 700, look.panelMute))
     }
 }

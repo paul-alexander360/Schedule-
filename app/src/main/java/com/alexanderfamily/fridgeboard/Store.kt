@@ -24,6 +24,8 @@ class Store(context: Context) {
         private set
     var drivePrefs: DrivePrefs = DrivePrefs()
         private set
+    var showPrefs: ShowPrefs = ShowPrefs()
+        private set
 
     init {
         load()
@@ -41,6 +43,12 @@ class Store(context: Context) {
                     key = d.optString("key", ""),
                     buffer = d.optInt("buffer", 5).coerceIn(0, 60),
                     testDay = d.optString("testDay", ""),
+                )
+            }
+            o.optJSONObject("show")?.let { d ->
+                showPrefs = ShowPrefs(
+                    idle = d.optInt("idle", 10).coerceIn(0, 120),
+                    secs = d.optInt("secs", 12).coerceIn(3, 300),
                 )
             }
             val c = o.optJSONObject("cal")
@@ -82,6 +90,11 @@ class Store(context: Context) {
         save()
     }
 
+    fun setShowPrefs(v: ShowPrefs) {
+        showPrefs = v
+        save()
+    }
+
     fun setCalPrefs(v: CalPrefs) {
         calPrefs = v
         save()
@@ -100,6 +113,7 @@ class Store(context: Context) {
                     .put("buffer", drivePrefs.buffer)
                     .put("testDay", drivePrefs.testDay),
             )
+            .put("show", JSONObject().put("idle", showPrefs.idle).put("secs", showPrefs.secs))
             .put(
                 "cal",
                 JSONObject()

@@ -59,6 +59,8 @@ import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import android.os.SystemClock
+import android.view.MotionEvent
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,9 +72,20 @@ class MainActivity : ComponentActivity() {
         val store = Store(applicationContext)
         setContent { App(store) }
     }
+
+    // Every tap counts as "someone is using the board", for the slideshow timer.
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        Idle.last = SystemClock.elapsedRealtime()
+        return super.dispatchTouchEvent(ev)
+    }
 }
 
-enum class Screen { Calendar, Meals, Recipes, Settings }
+object Idle {
+    @Volatile
+    var last: Long = SystemClock.elapsedRealtime()
+}
+
+enum class Screen { Calendar, Meals, Shopping, Recipes, Photos, Settings }
 
 /** What the screens need to know about Google Calendar. */
 data class CalState(
@@ -165,6 +178,25 @@ fun App(store: Store) {
     var mealData by remember { mutableStateOf(mealStore.load()) }
     val meals = MealsState(mealData) { mealData = it; mealStore.save(it) }
 
+    // Slideshow: starts by hand or after some minutes without a tap.
+    var showPrefs by remember { mutableStateOf(store.showPrefs) }
+    var showing by remember { mutableStateOf(false) }
+    var hasPhotos by remember { mutableStateOf(PhotoStore.list(ctx).isNotEmpty()) }
+    LaunchedEffect(showPrefs.idle, hasPhotos) {
+        while (true) {
+            delay(15_000)
+            val idleMs = SystemClock.elapsedRealtime() - Idle.last
+            if (!showing && hasPhotos && showPrefs.idle > 0 && idleMs >= showPrefs.idle * 60_000L) showing = true
+        }
+    }
+    val show = ShowState(
+        prefs = showPrefs,
+        setPrefs = { showPrefs = it; store.setShowPrefs(it) },
+        start = { showing = true },
+        photosChanged = { hasPhotos = PhotoStore.list(ctx).isNotEmpty() },
+    )
+    var recipeFor by remember { mutableStateOf<String?>(null) }
+
     var lookKey by remember { mutableStateOf(store.look) }
     var mode by remember { mutableStateOf(store.calendarMode) }
     var screen by remember { mutableStateOf(Screen.Calendar) }
@@ -172,14 +204,15 @@ fun App(store: Store) {
 
     BackHandler(enabled = screen != Screen.Calendar) { screen = Screen.Calendar }
 
-    CompositionLocalProvider(LocalLook provides look, LocalTraffic provides traffic, LocalBlink provides blink, LocalMeals provides meals) {
+    CompositionLocalProvider(LocalLook provides look, LocalTraffic provides traffic, LocalBlink provides blink, LocalMeals provides meals, LocalShow provides show) {
+        Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
                 .fillMaxSize()
                 .background(look.page)
                 .safeDrawingPadding()
         ) {
-            Header(onPick = { screen = it })
+            Header(onPick = { screen = it }, onSlideshow = { showing = true })
             Box(Modifier.fillMaxWidth().height(2.dp).background(look.headerLine))
             CrashBanner()
             when (screen) {
@@ -189,7 +222,9 @@ fun App(store: Store) {
                     cal = cal,
                 )
                 Screen.Meals -> MealsScreen()
+                Screen.Shopping -> ShoppingScreen(onRecipe = { recipeFor = it })
                 Screen.Recipes -> RecipesScreen()
+                Screen.Photos -> PhotosScreen()
                 Screen.Settings -> SettingsScreen(
                     lookKey = lookKey,
                     onLook = { lookKey = it; store.setLook(it) },
@@ -197,11 +232,21 @@ fun App(store: Store) {
                 )
             }
         }
+        recipeFor?.let { name ->
+            val found = mealData.recipeBy(name)
+            if (found != null) RecipeDialog(found.first, found.second) { recipeFor = null }
+            else RecipeDialog(null, Recipe(name = name)) { recipeFor = null }
+        }
+        if (showing) {
+            BackHandler { showing = false; Idle.last = SystemClock.elapsedRealtime() }
+            Slideshow(cal = prefs) { showing = false; Idle.last = SystemClock.elapsedRealtime() }
+        }
+        }
     }
 }
 
 @Composable
-private fun Header(onPick: (Screen) -> Unit) {
+private fun Header(onPick: (Screen) -> Unit, onSlideshow: () -> Unit) {
     val look = LocalLook.current
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
@@ -245,7 +290,10 @@ private fun Header(onPick: (Screen) -> Unit) {
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 DropdownMenuItem(text = { MenuText("Calendar") }, onClick = { open = false; onPick(Screen.Calendar) })
                 DropdownMenuItem(text = { MenuText("Meals") }, onClick = { open = false; onPick(Screen.Meals) })
+                DropdownMenuItem(text = { MenuText("Shopping list") }, onClick = { open = false; onPick(Screen.Shopping) })
                 DropdownMenuItem(text = { MenuText("Recipes") }, onClick = { open = false; onPick(Screen.Recipes) })
+                DropdownMenuItem(text = { MenuText("Photos") }, onClick = { open = false; onPick(Screen.Photos) })
+                DropdownMenuItem(text = { MenuText("Slideshow") }, onClick = { open = false; onSlideshow() })
                 DropdownMenuItem(text = { MenuText("Settings") }, onClick = { open = false; onPick(Screen.Settings) })
             }
         }

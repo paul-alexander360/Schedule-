@@ -34,6 +34,7 @@ data class MealData(
     val meals: Map<LocalDate, DayMeals> = emptyMap(),
     val recipes: Map<String, Recipe> = emptyMap(),
     val noAuto: Set<String> = emptySet(), // recipes deleted on purpose: don't save them again
+    val shop: Map<LocalDate, ShopWeek> = emptyMap(), // shopping choices, by the week's Monday
 ) {
     fun day(d: LocalDate) = meals[d] ?: DayMeals()
 
@@ -82,6 +83,12 @@ data class MealData(
     }
 }
 
+/** One extra item typed on the shopping list. */
+data class Extra(val id: String, val text: String, val costco: Boolean = false)
+
+/** A week's shopping choices: which items go to Costco, and extra items. */
+data class ShopWeek(val costco: Set<String> = emptySet(), val extras: List<Extra> = emptyList())
+
 data class MealCount(val name: String, val times: Int, val slots: Set<String>)
 
 /** meals.json in the app's private folder: safe writes, a backup copy if the file can't be read. */
@@ -118,7 +125,24 @@ class MealStore(context: Context) {
             }
             val na = o.optJSONArray("noAuto")
             val noAuto = if (na == null) emptySet() else (0 until na.length()).map { na.optString(it) }.toSet()
-            MealData(meals, recipes, noAuto)
+            val shop = mutableMapOf<LocalDate, ShopWeek>()
+            o.optJSONObject("shop")?.let { so ->
+                for (k in so.keys()) {
+                    try {
+                        val w = so.getJSONObject(k)
+                        val ca = w.optJSONArray("costco")
+                        val costco = if (ca == null) emptySet() else (0 until ca.length()).map { ca.optString(it) }.toSet()
+                        val ea = w.optJSONArray("extras")
+                        val extras = if (ea == null) emptyList() else (0 until ea.length()).mapNotNull { i ->
+                            ea.optJSONObject(i)?.let { e -> Extra(e.optString("id"), e.optString("text"), e.optBoolean("costco")) }
+                        }.filter { it.text.isNotBlank() }
+                        shop[LocalDate.parse(k)] = ShopWeek(costco, extras)
+                    } catch (e: Exception) {
+                        Log.w("FridgeBoard", "Skipped a shopping week: $k", e)
+                    }
+                }
+            }
+            MealData(meals, recipes, noAuto, shop)
         } catch (e: Exception) {
             Log.w("FridgeBoard", "meals.json could not be read; keeping a copy and starting fresh", e)
             file.copyTo(File(dir, "meals.bad-${System.currentTimeMillis()}.json"), overwrite = true)
@@ -141,6 +165,13 @@ class MealStore(context: Context) {
                 .put("meals", meals)
                 .put("recipes", recipes)
                 .put("noAuto", JSONArray(d.noAuto.toList()))
+                .put("shop", JSONObject().also { so ->
+                    for ((k, w) in d.shop) {
+                        val ea = JSONArray()
+                        for (e in w.extras) ea.put(JSONObject().put("id", e.id).put("text", e.text).put("costco", e.costco))
+                        so.put(k.toString(), JSONObject().put("costco", JSONArray(w.costco.toList())).put("extras", ea))
+                    }
+                })
             val tmp = File(dir, "meals.json.tmp")
             tmp.writeText(o.toString())
             if (!tmp.renameTo(file)) {
