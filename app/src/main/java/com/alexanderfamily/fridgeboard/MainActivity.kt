@@ -1,0 +1,149 @@
+package com.alexanderfamily.fridgeboard
+
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        // The board lives on the fridge: keep the screen on while the app is open.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val store = Store(applicationContext)
+        setContent { App(store) }
+    }
+}
+
+enum class Screen { Calendar, Settings }
+
+@Composable
+fun App(store: Store) {
+    var lookKey by remember { mutableStateOf(store.look) }
+    var mode by remember { mutableStateOf(store.calendarMode) }
+    var screen by remember { mutableStateOf(Screen.Calendar) }
+    val look = lookFor(lookKey)
+
+    BackHandler(enabled = screen != Screen.Calendar) { screen = Screen.Calendar }
+
+    CompositionLocalProvider(LocalLook provides look) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(look.page)
+                .safeDrawingPadding()
+        ) {
+            Header(onPick = { screen = it })
+            Box(Modifier.fillMaxWidth().height(2.dp).background(look.headerLine))
+            when (screen) {
+                Screen.Calendar -> BoardScreen(
+                    mode = mode,
+                    onMode = { mode = it; store.setCalendarMode(it) },
+                )
+                Screen.Settings -> SettingsScreen(
+                    lookKey = lookKey,
+                    onLook = { lookKey = it; store.setLook(it) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(onPick: (Screen) -> Unit) {
+    val look = LocalLook.current
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalDateTime.now()
+            delay(10_000)
+        }
+    }
+    var open by remember { mutableStateOf(false) }
+    val time = now.format(DateTimeFormatter.ofPattern("h:mm", Locale.getDefault()))
+    val date = now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()))
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(look.header)
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box {
+            Box(
+                Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(if (look.rounded) 14.dp else 0.dp))
+                    .background(look.headerButton)
+                    .clickable { open = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(Modifier.size(24.dp)) {
+                    val w = size.width
+                    for (y in listOf(0.22f, 0.5f, 0.78f)) {
+                        drawLine(
+                            look.ink, Offset(0f, size.height * y), Offset(w, size.height * y),
+                            strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round,
+                        )
+                    }
+                }
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(text = { MenuText("Calendar") }, onClick = { open = false; onPick(Screen.Calendar) })
+                DropdownMenuItem(text = { MenuText("Settings") }, onClick = { open = false; onPick(Screen.Settings) })
+            }
+        }
+        Text(time, style = TextStyle(fontFamily = Kalam, fontWeight = FontWeight.Bold, fontSize = 44.sp, color = look.ink))
+        Text(date, style = TextStyle(fontFamily = Kalam, fontWeight = FontWeight.Bold, fontSize = 28.sp, color = look.ink))
+        Spacer(Modifier.width(1.dp))
+    }
+}
+
+@Composable
+private fun MenuText(s: String) {
+    Text(s, style = TextStyle(fontFamily = Nunito, fontWeight = FontWeight(800), fontSize = 18.sp))
+}
