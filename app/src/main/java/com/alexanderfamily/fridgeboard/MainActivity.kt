@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // The board lives on the fridge: keep the screen on while the app is open.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        CrashReport.install(applicationContext)
         val store = Store(applicationContext)
         setContent { App(store) }
     }
@@ -180,6 +181,7 @@ fun App(store: Store) {
         ) {
             Header(onPick = { screen = it })
             Box(Modifier.fillMaxWidth().height(2.dp).background(look.headerLine))
+            CrashBanner()
             when (screen) {
                 Screen.Calendar -> BoardScreen(
                     mode = mode,
