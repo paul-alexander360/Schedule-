@@ -1,6 +1,16 @@
 package com.alexanderfamily.fridgeboard
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Checkbox
@@ -62,7 +72,7 @@ fun SettingsScreen(lookKey: String, onLook: (String) -> Unit, cal: CalState) {
         }
 
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().panel().padding(16.dp)) {
-            Text("Google calendars", style = body(15.sp, 800, look.panelMute))
+            Text("Google accounts on this device", style = body(15.sp, 800, look.panelMute))
             Spacer(Modifier.height(6.dp))
             if (!cal.permission) {
                 Text(
@@ -77,29 +87,7 @@ fun SettingsScreen(lookKey: String, onLook: (String) -> Unit, cal: CalState) {
             } else if (calendars.isEmpty()) {
                 Text("No calendars found on this device yet.", style = body(16.sp, 700, look.panelInk))
             } else {
-                Text("Tick the calendars to show on the board.", style = body(15.sp, 700, look.panelMute))
-                for (c in calendars) {
-                    val shown = c.id !in cal.hidden
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable { cal.setHidden(if (shown) cal.hidden + c.id else cal.hidden - c.id) }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Checkbox(
-                            checked = shown,
-                            onCheckedChange = { cal.setHidden(if (it) cal.hidden - c.id else cal.hidden + c.id) },
-                            colors = CheckboxDefaults.colors(checkedColor = Color(c.color), uncheckedColor = Color(c.color)),
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text(c.name, style = body(17.sp, 800, look.panelInk))
-                            if (c.account.isNotBlank() && c.account != c.name) {
-                                Text(c.account, style = body(13.sp, 700, look.panelMute))
-                            }
-                        }
-                    }
-                }
+                CalendarChoices(calendars, cal)
             }
             Spacer(Modifier.height(10.dp))
             Text(
@@ -121,5 +109,164 @@ fun SettingsScreen(lookKey: String, onLook: (String) -> Unit, cal: CalState) {
 
         Spacer(Modifier.height(8.dp))
         Text("Version ${BuildConfig.VERSION_NAME}", style = body(14.sp, 800, look.mute))
+    }
+}
+
+/** Accounts to add, then each account's calendars: tick to show, Rename, Remove. */
+@Composable
+private fun CalendarChoices(calendars: List<CalInfo>, cal: CalState) {
+    val look = LocalLook.current
+    val p = cal.prefs
+    val accounts = CalendarRepo.accounts(calendars)
+    var renaming by remember { mutableStateOf<Long?>(null) }
+    var showRemoved by remember { mutableStateOf(false) }
+
+    Text(
+        "Add the accounts whose calendars belong on the board.",
+        style = body(15.sp, 700, look.panelMute),
+    )
+    for ((i, a) in accounts.withIndex()) {
+        val on = p.accountOn(a)
+        val count = calendars.count { it.account.equals(a, ignoreCase = true) && it.id !in p.removed }
+        if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(look.navLine))
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(a, style = body(17.sp, 800, look.panelInk))
+                Text(
+                    if (on) "Added · $count calendar${if (count == 1) "" else "s"}" else "Not on the board",
+                    style = body(13.sp, 700, look.panelMute),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            if (on) {
+                GhostButton("Remove account") {
+                    val base = if (p.chosen) p.accounts else accounts.map { it.lowercase() }.toSet()
+                    cal.setPrefs(p.copy(chosen = true, accounts = base - a.lowercase()))
+                }
+            } else {
+                SmallButton("+ Add") {
+                    cal.setPrefs(p.copy(chosen = true, accounts = p.accounts + a.lowercase()))
+                }
+            }
+        }
+    }
+
+    val onBoard = calendars.filter { p.onBoard(it) }
+    Spacer(Modifier.height(14.dp))
+    Text("Calendars on the board", style = body(15.sp, 800, look.panelMute))
+    Text(
+        "Untick to hide one for now. Rename changes the name on the board. Remove takes it off the app completely.",
+        style = body(15.sp, 700, look.panelMute),
+    )
+    if (onBoard.isEmpty()) {
+        Text("Add an account above to see its calendars.", style = body(16.sp, 700, look.panelInk))
+    }
+    for (a in accounts) {
+        val mine = onBoard.filter { it.account.equals(a, ignoreCase = true) }
+        if (mine.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(a.substringBefore("@"), style = body(14.sp, 900, look.panelMute))
+        }
+        for (c in mine) {
+            if (renaming == c.id) {
+                RenameRow(c, p.nameOf(c), onSave = { v ->
+                    val names = if (v.isBlank() || v.trim() == c.name) p.names - c.id else p.names + (c.id to v.trim())
+                    cal.setPrefs(p.copy(names = names))
+                    renaming = null
+                }, onCancel = { renaming = null })
+            } else {
+            val shown = c.id !in p.hidden
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { cal.setPrefs(p.copy(hidden = if (shown) p.hidden + c.id else p.hidden - c.id)) }
+                    .padding(start = 6.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = shown,
+                    onCheckedChange = { cal.setPrefs(p.copy(hidden = if (it) p.hidden - c.id else p.hidden + c.id)) },
+                    colors = CheckboxDefaults.colors(checkedColor = Color(c.color), uncheckedColor = Color(c.color)),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(p.nameOf(c), style = body(17.sp, 800, look.panelInk))
+                    if (p.nameOf(c) != c.name) Text("Google name: ${c.name}", style = body(13.sp, 700, look.panelMute))
+                }
+                TextLink("Rename", look.panelInk) { renaming = c.id }
+                TextLink("Remove", Color(0xFFFF9B8A)) {
+                    cal.setPrefs(p.copy(removed = p.removed + c.id))
+                }
+            }
+            }
+        }
+    }
+
+    val removed = calendars.filter { it.id in p.removed && p.accountOn(it.account) }
+    if (removed.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        TextLink("Bring back removed calendars (${removed.size})", look.panelMute) { showRemoved = !showRemoved }
+        if (showRemoved) {
+            for (c in removed) {
+                Row(Modifier.fillMaxWidth().padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.nameOf(c), Modifier.weight(1f), style = body(16.sp, 700, look.panelMute))
+                    TextLink("Bring back", look.panelInk) { cal.setPrefs(p.copy(removed = p.removed - c.id)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RenameRow(c: CalInfo, current: String, onSave: (String) -> Unit, onCancel: () -> Unit) {
+    val look = LocalLook.current
+    var text by remember(c.id) { mutableStateOf(current) }
+    Column(Modifier.fillMaxWidth().padding(start = 6.dp, top = 6.dp, bottom = 6.dp)) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it.take(30) },
+            singleLine = true,
+            label = { Text("Name on the board") },
+            textStyle = body(17.sp, 800, look.panelInk),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = look.panelInk,
+                unfocusedTextColor = look.panelInk,
+                focusedBorderColor = look.accent,
+                unfocusedBorderColor = look.panelMute,
+                focusedLabelColor = look.accent,
+                unfocusedLabelColor = look.panelMute,
+                cursorColor = look.accent,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "Leave it empty to use the Google name (${c.name}).",
+            style = body(13.sp, 700, look.panelMute),
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SmallButton("Save") { onSave(text) }
+            GhostButton("Cancel") { onCancel() }
+        }
+    }
+}
+
+@Composable
+private fun GhostButton(label: String, onClick: () -> Unit) {
+    val look = LocalLook.current
+    Box(
+        Modifier
+            .clip(panelShape(12.dp))
+            .background(look.panelSoft)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Text(label, style = body(15.sp, 800, look.panelInk))
+    }
+}
+
+@Composable
+private fun TextLink(label: String, color: Color, onClick: () -> Unit) {
+    Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable { onClick() }.padding(horizontal = 10.dp, vertical = 10.dp)) {
+        Text(label, style = body(15.sp, 800, color))
     }
 }
