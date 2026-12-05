@@ -53,6 +53,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import java.time.LocalDateTime
 import java.time.DayOfWeek
 import java.time.LocalTime
 import java.time.LocalDate
@@ -295,12 +299,15 @@ private fun EvChip(e: Ev, onTap: (Ev) -> Unit) {
     val bg = if (paper) c else lerp(look.panel, c, 0.16f)
     val title = if (paper) Color.White else look.panelInk
     val sub = if (paper) Color.White.copy(alpha = 0.9f) else lerp(c, Color.White, 0.45f)
+    val warn = alertColor(e)
+    val leave = leaveText(e)
     Row(
         Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .clip(panelShape(11.dp))
             .background(bg)
+            .then(if (warn != null) Modifier.border(3.dp, warn, panelShape(11.dp)) else Modifier)
             .clickable { onTap(e) }
             .padding(start = 4.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
     ) {
@@ -317,8 +324,53 @@ private fun EvChip(e: Ev, onTap: (Ev) -> Unit) {
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (leave != null) Text(leave, style = body(12.sp, 900, title))
         }
     }
+}
+
+private val AlertRed = Color(0xFFFF2D2D)
+
+private fun isReddish(c: Color) = c.red > 0.59f && c.red > c.green * 1.6f && c.red > c.blue * 1.6f
+
+/** Border colour for an appointment whose drive is 15+ minutes slower than normal; blinks. Null when fine. */
+@Composable
+fun alertColor(e: Ev): Color? {
+    val t = LocalTraffic.current ?: return null
+    if (!t.engine.alert(e, t.prefs)) return null
+    val off = LocalBlink.current
+    // Red calendars blink white so the alert still stands out.
+    return if (off) Color.Transparent else if (isReddish(Color(e.color))) Color.White else AlertRed
+}
+
+/** "Leave by 10:13am", or null. */
+@Composable
+fun leaveText(e: Ev): String? {
+    val t = LocalTraffic.current ?: return null
+    val a = t.engine.arrival(e) ?: return null
+    if (!a.isAfter(LocalDateTime.now())) return null
+    val d = t.engine.driveFor(e)
+    val secs = when {
+        t.engine.testing(t.prefs, e) && e.location.isNotBlank() && (d == null || d.delay < 900) -> (d?.secs ?: 1440) + 1080
+        d != null -> d.secs
+        else -> return null
+    }
+    val l = a.minusSeconds(secs.toLong()).minusMinutes(t.prefs.buffer.toLong())
+    return "Leave by " + fmtT(l.toLocalTime())
+}
+
+/** "42 min drive (+18 min) · Leave by 10:13am", or null. */
+@Composable
+fun driveLine(e: Ev): String? {
+    val t = LocalTraffic.current ?: return null
+    val leave = leaveText(e) ?: return null
+    val d = t.engine.driveFor(e)
+    if (t.engine.testing(t.prefs, e) && (d == null || d.delay < 900)) {
+        return "${mins((d?.secs ?: 1440) + 1080)} drive (+18 min) · test · $leave"
+    }
+    d ?: return null
+    val extra = if (t.engine.alert(e, t.prefs)) " (+${mins(d.delay)})" else " with traffic"
+    return "${mins(d.secs)} drive$extra · $leave"
 }
 
 /** Which colour is which calendar. */
@@ -363,6 +415,7 @@ private fun EventDialog(e: Ev, onClose: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(timeText(e).replace("–", " to "), style = body(22.sp, 900, Color(0xFF2B2319)))
+                DriveDetails(e)
                 Text(
                     e.date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault())),
                     style = body(16.sp, 800, Color(0xFF5A4A35)),
@@ -487,15 +540,30 @@ private fun StillTodayCard(modifier: Modifier, todays: List<Ev>, cal: CalState, 
                 for (pair in left.chunked(if (oneColumn) 1 else 2)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         for (e in pair) {
-                            Row(
-                                Modifier.weight(1f).clickable { onTap(e) }.padding(vertical = 5.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                            val warn = alertColor(e)
+                            val line = driveLine(e)
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .then(if (warn != null) Modifier.border(3.dp, warn) else Modifier)
+                                    .clickable { onTap(e) }
+                                    .padding(vertical = 5.dp, horizontal = 8.dp)
                             ) {
-                                Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(e.color)))
-                                Spacer(Modifier.width(8.dp))
-                                Text(e.title, style = body(16.sp, 800, look.panelInk), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                Spacer(Modifier.width(8.dp))
-                                Text(e.start?.let { fmtT(it) } ?: "All day", style = body(16.sp, 800, look.panelMute))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Color(e.color)))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(e.title, style = body(16.sp, 800, look.panelInk), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(e.start?.let { fmtT(it) } ?: "All day", style = body(16.sp, 800, look.panelMute))
+                                }
+                                if (line != null) {
+                                    Text(
+                                        line,
+                                        style = body(13.sp, 800, if (warn != null) Color(0xFFFF6B5B) else look.accent),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(start = 18.dp),
+                                    )
+                                }
                             }
                         }
                         if (pair.size == 1 && !oneColumn) Spacer(Modifier.weight(1f))
@@ -518,5 +586,41 @@ fun SmallButton(label: String, onClick: () -> Unit) {
             .padding(horizontal = 18.dp, vertical = 10.dp)
     ) {
         Text(label, style = body(16.sp, 900, if (look.shadow) look.panel else Color.White))
+    }
+}
+
+/** In the appointment details: when to leave and the drive, with a Check now button. */
+@Composable
+private fun DriveDetails(e: Ev) {
+    val t = LocalTraffic.current ?: return
+    if (e.location.isBlank() || e.start == null) return
+    val scope = rememberCoroutineScope()
+    val leave = leaveText(e)
+    val d = t.engine.driveFor(e)
+    val ink = Color(0xFF2B2319)
+    val mute = Color(0xFF5A4A35)
+    when {
+        t.prefs.key.isBlank() || t.prefs.home.isBlank() ->
+            Text("Add your home address and TomTom key in Settings to see when to leave.", style = body(15.sp, 700, mute))
+        leave != null -> {
+            Text(leave, style = body(24.sp, 900, if (t.engine.alert(e, t.prefs)) Color(0xFFC0392B) else ink))
+            if (d != null) {
+                val extra = if (d.delay >= 60) " (traffic adds ${mins(d.delay)})" else ""
+                Text("${mins(d.secs)} drive with traffic$extra", style = body(17.sp, 800, ink))
+                Text(
+                    "From home to ${d.place.ifBlank { e.location }}" +
+                        (if (t.prefs.buffer > 0) ", with a ${t.prefs.buffer} minute cushion" else "") + ".",
+                    style = body(13.sp, 700, mute),
+                )
+            }
+        }
+        t.engine.arrival(e)?.isAfter(LocalDateTime.now()) == true ->
+            Text("Checking the drive with traffic…", style = body(15.sp, 700, mute))
+    }
+    if (t.engine.arrival(e)?.isAfter(LocalDateTime.now()) == true && t.prefs.key.isNotBlank() && t.prefs.home.isNotBlank()) {
+        LaunchedEffect(e.key) { if (d == null) t.engine.refresh(t.prefs, CalPrefs(), force = e) }
+        TextButton(onClick = { scope.launch { t.engine.refresh(t.prefs, CalPrefs(), force = e) } }) {
+            Text("Check traffic now", style = body(15.sp, 800, Color(0xFF263C50)))
+        }
     }
 }

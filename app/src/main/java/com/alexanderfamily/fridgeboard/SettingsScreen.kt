@@ -3,6 +3,8 @@ package com.alexanderfamily.fridgeboard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.horizontalScroll
+import java.time.LocalDate
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
@@ -98,11 +100,13 @@ fun SettingsScreen(lookKey: String, onLook: (String) -> Unit, cal: CalState) {
             )
         }
 
+        DriveCard()
+
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().panel().padding(16.dp)) {
             Text("Coming next", style = body(15.sp, 800, look.panelMute))
             Spacer(Modifier.height(6.dp))
             Text(
-                "Meals and recipes, then TomTom drive times and traffic alerts.",
+                "Meals and recipes, then photos and the slideshow.",
                 style = body(16.sp, 700, look.panelInk),
             )
         }
@@ -268,5 +272,88 @@ private fun GhostButton(label: String, onClick: () -> Unit) {
 private fun TextLink(label: String, color: Color, onClick: () -> Unit) {
     Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable { onClick() }.padding(horizontal = 10.dp, vertical = 10.dp)) {
         Text(label, style = body(15.sp, 800, color))
+    }
+}
+
+private val CUSHIONS = listOf(0 to "No extra", 5 to "5 min", 10 to "10 min", 15 to "15 min")
+
+/** Home address, TomTom key, leave-by cushion and the alert test. */
+@Composable
+private fun DriveCard() {
+    val look = LocalLook.current
+    val t = LocalTraffic.current ?: return
+    val p = t.prefs
+    Column(
+        Modifier.widthIn(max = 640.dp).fillMaxWidth().panel().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Drive time and traffic", style = body(15.sp, 800, look.panelMute))
+        Text(t.engine.status.value.ifBlank { "Checking…" }, style = body(16.sp, 700, look.panelInk))
+
+        SavedField(
+            label = "Home address",
+            value = p.home,
+            hint = "Directions to appointments start here.",
+            onSave = { t.setPrefs(p.copy(home = it.trim())) },
+        )
+        SavedField(
+            label = "TomTom key",
+            value = p.key,
+            hint = "From my.tomtom.com → API keys. It stays on this device only.",
+            onSave = { t.setPrefs(p.copy(key = it.trim())) },
+        )
+
+        Text("Leave-by time adds a cushion of", style = body(15.sp, 800, look.panelMute))
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            NavBar(
+                items = CUSHIONS.map { it.second },
+                selected = CUSHIONS.indexOfFirst { it.first == p.buffer },
+                thickBefore = -1,
+                onClick = { t.setPrefs(p.copy(buffer = CUSHIONS[it].first)) },
+            )
+        }
+
+        val testing = t.engine.testing(p)
+        Text(
+            "Traffic is checked 2 hours, 1½ hours, 1 hour, 45, 30 and 15 minutes before each appointment. " +
+                "If traffic adds 15 minutes or more, the appointment blinks red.",
+            style = body(14.sp, 700, look.panelMute),
+        )
+        GhostButton(if (testing) "Turn off traffic alert test" else "Test traffic alerts today") {
+            t.setPrefs(p.copy(testDay = if (testing) "" else LocalDate.now().toString()))
+        }
+    }
+}
+
+/** A text box with its own Save button, so typing doesn't change anything until saved. */
+@Composable
+private fun SavedField(label: String, value: String, hint: String, onSave: (String) -> Unit) {
+    val look = LocalLook.current
+    var text by remember(value) { mutableStateOf(value) }
+    Column {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            singleLine = true,
+            label = { Text(label) },
+            textStyle = body(17.sp, 700, look.panelInk),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = look.panelInk,
+                unfocusedTextColor = look.panelInk,
+                focusedBorderColor = look.accent,
+                unfocusedBorderColor = look.panelMute,
+                focusedLabelColor = look.accent,
+                unfocusedLabelColor = look.panelMute,
+                cursorColor = look.accent,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(hint, Modifier.weight(1f), style = body(13.sp, 700, look.panelMute))
+            if (text != value) {
+                Spacer(Modifier.width(8.dp))
+                SmallButton("Save") { onSave(text) }
+            }
+        }
     }
 }
