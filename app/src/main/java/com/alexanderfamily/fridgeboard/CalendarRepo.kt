@@ -17,6 +17,20 @@ import java.time.ZoneOffset
 /** One Google calendar that is synced to this device. */
 data class CalInfo(val id: Long, val name: String, val account: String, val color: Int)
 
+/** Which accounts and calendars the family chose for the board. */
+data class CalPrefs(
+    val chosen: Boolean = false,            // false: every account on the device is on the board
+    val accounts: Set<String> = emptySet(), // added accounts, lower case
+    val removed: Set<Long> = emptySet(),    // calendars taken off the app completely
+    val hidden: Set<Long> = emptySet(),     // calendars unticked for now
+    val names: Map<Long, String> = emptyMap(), // names chosen for the board
+) {
+    fun accountOn(a: String) = !chosen || a.lowercase() in accounts
+    fun onBoard(c: CalInfo) = accountOn(c.account) && c.id !in removed
+    fun shows(c: CalInfo) = onBoard(c) && c.id !in hidden
+    fun nameOf(c: CalInfo) = names[c.id]?.takeIf { it.isNotBlank() } ?: c.name
+}
+
 /** One appointment on one day. */
 data class Ev(
     val key: String,
@@ -66,11 +80,16 @@ object CalendarRepo {
         } catch (e: Exception) {
             Log.w("FridgeBoard", "Could not read calendars", e)
         }
-        return out
+        // Some devices sync the same Google calendar twice: keep one of each.
+        return out.distinctBy { it.account.lowercase() + "|" + it.name.lowercase() }
     }
 
+    /** Distinct account names, in order. */
+    fun accounts(cals: List<CalInfo>): List<String> =
+        cals.map { it.account }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+
     /** Appointments from [from] up to and including [to], grouped by day. */
-    fun events(ctx: Context, from: LocalDate, to: LocalDate, hidden: Set<Long>): Map<LocalDate, List<Ev>> {
+    fun events(ctx: Context, from: LocalDate, to: LocalDate, shown: Set<Long>): Map<LocalDate, List<Ev>> {
         if (!hasPermission(ctx)) return emptyMap()
         val zone = ZoneId.systemDefault()
         // Widen by a day each side so all-day events (stored in UTC) are never missed.
@@ -101,7 +120,7 @@ object CalendarRepo {
             )?.use { c ->
                 while (c.moveToNext()) {
                     val calId = c.getLong(7)
-                    if (calId in hidden) continue
+                    if (calId !in shown) continue
                     if (!c.isNull(9) && c.getInt(9) == CalendarContract.Events.STATUS_CANCELED) continue
                     val id = c.getLong(0)
                     val b = c.getLong(1)

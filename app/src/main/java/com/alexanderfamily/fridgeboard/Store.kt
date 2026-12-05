@@ -20,7 +20,7 @@ class Store(context: Context) {
         private set
     var calendarMode: String = "week"
         private set
-    var hiddenCals: Set<Long> = emptySet()
+    var calPrefs: CalPrefs = CalPrefs()
         private set
 
     init {
@@ -33,8 +33,24 @@ class Store(context: Context) {
             val o = JSONObject(file.readText())
             look = o.optString("look", "chalk").takeIf { it == "chalk" || it == "paper" } ?: "chalk"
             calendarMode = o.optString("mode", "week").takeIf { it in MODES } ?: "week"
-            val h = o.optJSONArray("hiddenCals")
-            hiddenCals = if (h == null) emptySet() else (0 until h.length()).map { h.optLong(it) }.toSet()
+            val c = o.optJSONObject("cal")
+            fun longs(a: JSONArray?) = if (a == null) emptySet() else (0 until a.length()).map { a.optLong(it) }.toSet()
+            fun strs(a: JSONArray?) = if (a == null) emptySet() else (0 until a.length()).map { a.optString(it) }.toSet()
+            calPrefs = if (c == null) {
+                // Older settings only had hidden calendars.
+                CalPrefs(hidden = longs(o.optJSONArray("hiddenCals")))
+            } else {
+                val n = c.optJSONObject("names")
+                val names = mutableMapOf<Long, String>()
+                if (n != null) for (k in n.keys()) k.toLongOrNull()?.let { names[it] = n.optString(k) }
+                CalPrefs(
+                    chosen = c.optBoolean("chosen", false),
+                    accounts = strs(c.optJSONArray("accounts")),
+                    removed = longs(c.optJSONArray("removed")),
+                    hidden = longs(c.optJSONArray("hidden")),
+                    names = names,
+                )
+            }
         } catch (e: Exception) {
             Log.w("FridgeBoard", "settings.json could not be read; keeping a copy and starting fresh", e)
             file.copyTo(File(dir, "settings.bad-${System.currentTimeMillis()}.json"), overwrite = true)
@@ -51,17 +67,25 @@ class Store(context: Context) {
         save()
     }
 
-    fun setHiddenCals(v: Set<Long>) {
-        hiddenCals = v
+    fun setCalPrefs(v: CalPrefs) {
+        calPrefs = v
         save()
     }
 
     private fun save() {
         val o = JSONObject()
-            .put("version", 1)
+            .put("version", 2)
             .put("look", look)
             .put("mode", calendarMode)
-            .put("hiddenCals", JSONArray(hiddenCals.toList()))
+            .put(
+                "cal",
+                JSONObject()
+                    .put("chosen", calPrefs.chosen)
+                    .put("accounts", JSONArray(calPrefs.accounts.toList()))
+                    .put("removed", JSONArray(calPrefs.removed.toList()))
+                    .put("hidden", JSONArray(calPrefs.hidden.toList()))
+                    .put("names", JSONObject().also { n -> calPrefs.names.forEach { (k, v) -> n.put(k.toString(), v) } }),
+            )
         val tmp = File(dir, "settings.json.tmp")
         tmp.writeText(o.toString(2))
         if (!tmp.renameTo(file)) {

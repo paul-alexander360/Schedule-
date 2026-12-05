@@ -120,12 +120,15 @@ fun BoardScreen(mode: String, onMode: (String) -> Unit, cal: CalState) {
     val from = if (start.isBefore(today)) start else today
     val lastDay = start.plusDays(days - 1L)
     val to = if (lastDay.isAfter(today)) lastDay else today
-    val events by produceState(emptyMap<LocalDate, List<Ev>>(), from, to, cal.version, cal.hidden, cal.permission) {
-        value = withContext(Dispatchers.IO) { CalendarRepo.events(ctx, from, to, cal.hidden) }
+    val loaded by produceState(Pair(emptyList<CalInfo>(), emptyMap<LocalDate, List<Ev>>()), from, to, cal.version, cal.prefs, cal.permission) {
+        value = withContext(Dispatchers.IO) {
+            val cs = CalendarRepo.calendars(ctx)
+            val shown = cs.filter { cal.prefs.shows(it) }.map { it.id }.toSet()
+            Pair(cs, CalendarRepo.events(ctx, from, to, shown))
+        }
     }
-    val calendars by produceState(emptyList<CalInfo>(), cal.version, cal.permission) {
-        value = withContext(Dispatchers.IO) { CalendarRepo.calendars(ctx) }
-    }
+    val calendars = loaded.first
+    val events = loaded.second
     val onTap: (Ev) -> Unit = { detail = it }
 
     fun step(dir: Int) {
@@ -206,7 +209,7 @@ fun BoardScreen(mode: String, onMode: (String) -> Unit, cal: CalState) {
                     }
                 }
             }
-            ColorKey(calendars.filter { it.id !in cal.hidden })
+            ColorKey(calendars.filter { cal.prefs.shows(it) }.map { it.copy(name = cal.prefs.nameOf(it)) })
             Spacer(Modifier.height(10.dp))
             TodayPanel(stack, events[today].orEmpty(), cal, onTap)
         }

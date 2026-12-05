@@ -78,10 +78,10 @@ data class CalState(
     val permission: Boolean,
     val askedAndDenied: Boolean,
     val version: Int,
-    val hidden: Set<Long>,
+    val prefs: CalPrefs,
     val connect: () -> Unit,
     val openAppSettings: () -> Unit,
-    val setHidden: (Set<Long>) -> Unit,
+    val setPrefs: (CalPrefs) -> Unit,
 )
 
 @Composable
@@ -90,7 +90,7 @@ fun App(store: Store) {
     var calPerm by remember { mutableStateOf(CalendarRepo.hasPermission(ctx)) }
     var denied by remember { mutableStateOf(false) }
     var calVersion by remember { mutableIntStateOf(0) }
-    var hidden by remember { mutableStateOf(store.hiddenCals) }
+    var prefs by remember { mutableStateOf(store.calPrefs) }
     val askCal = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         calPerm = ok
         denied = !ok
@@ -122,14 +122,14 @@ fun App(store: Store) {
         permission = calPerm,
         askedAndDenied = denied,
         version = calVersion,
-        hidden = hidden,
+        prefs = prefs,
         connect = { askCal.launch(Manifest.permission.READ_CALENDAR) },
         openAppSettings = {
             val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             ctx.startActivity(i)
         },
-        setHidden = { hidden = it; store.setHiddenCals(it); calVersion++ },
+        setPrefs = { prefs = it; store.setCalPrefs(it); calVersion++ },
     )
 
     var lookKey by remember { mutableStateOf(store.look) }
