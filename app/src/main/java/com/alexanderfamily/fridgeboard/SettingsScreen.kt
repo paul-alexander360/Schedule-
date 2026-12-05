@@ -106,7 +106,7 @@ fun SettingsScreen(lookKey: String, onLook: (String) -> Unit, cal: CalState) {
             Text("Coming next", style = body(15.sp, 800, look.panelMute))
             Spacer(Modifier.height(6.dp))
             Text(
-                "Meals and recipes, then photos and the slideshow.",
+                "The shopping list, then family photos and the slideshow.",
                 style = body(16.sp, 700, look.panelInk),
             )
         }
