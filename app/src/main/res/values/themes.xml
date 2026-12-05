@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.FridgeBoard" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/board_tan</item>
+    </style>
+    <color name="board_tan">#D6BF98</color>
+    <color name="chalk_blue">#263C50</color>
+</resources>
