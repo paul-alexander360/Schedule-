@@ -132,6 +132,33 @@ fun App(store: Store) {
         setPrefs = { prefs = it; store.setCalPrefs(it); calVersion++ },
     )
 
+    // Traffic: drive times from TomTom, checked once a minute.
+    val engine = remember { TrafficEngine(ctx.applicationContext) }
+    var drive by remember { mutableStateOf(store.drivePrefs) }
+    var blink by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(600)
+            blink = !blink
+        }
+    }
+    LaunchedEffect(drive, prefs, calPerm) {
+        delay(2_000)
+        while (true) {
+            if (calPerm) engine.refresh(drive, prefs)
+            delay(60_000)
+        }
+    }
+    val traffic = TrafficState(
+        engine = engine,
+        prefs = drive,
+        setPrefs = {
+            if (it.home != drive.home || it.key != drive.key) engine.forget()
+            drive = it
+            store.setDrivePrefs(it)
+        },
+    )
+
     var lookKey by remember { mutableStateOf(store.look) }
     var mode by remember { mutableStateOf(store.calendarMode) }
     var screen by remember { mutableStateOf(Screen.Calendar) }
@@ -139,7 +166,7 @@ fun App(store: Store) {
 
     BackHandler(enabled = screen != Screen.Calendar) { screen = Screen.Calendar }
 
-    CompositionLocalProvider(LocalLook provides look) {
+    CompositionLocalProvider(LocalLook provides look, LocalTraffic provides traffic, LocalBlink provides blink) {
         Column(
             Modifier
                 .fillMaxSize()

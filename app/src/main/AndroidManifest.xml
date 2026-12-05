@@ -3,6 +3,8 @@
 
     <!-- Read the Google calendars synced to this device. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Ask TomTom for drive times with traffic. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="true"

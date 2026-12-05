@@ -22,6 +22,8 @@ class Store(context: Context) {
         private set
     var calPrefs: CalPrefs = CalPrefs()
         private set
+    var drivePrefs: DrivePrefs = DrivePrefs()
+        private set
 
     init {
         load()
@@ -33,6 +35,14 @@ class Store(context: Context) {
             val o = JSONObject(file.readText())
             look = o.optString("look", "chalk").takeIf { it == "chalk" || it == "paper" } ?: "chalk"
             calendarMode = o.optString("mode", "week").takeIf { it in MODES } ?: "week"
+            o.optJSONObject("drive")?.let { d ->
+                drivePrefs = DrivePrefs(
+                    home = d.optString("home", ""),
+                    key = d.optString("key", ""),
+                    buffer = d.optInt("buffer", 5).coerceIn(0, 60),
+                    testDay = d.optString("testDay", ""),
+                )
+            }
             val c = o.optJSONObject("cal")
             fun longs(a: JSONArray?) = if (a == null) emptySet() else (0 until a.length()).map { a.optLong(it) }.toSet()
             fun strs(a: JSONArray?) = if (a == null) emptySet() else (0 until a.length()).map { a.optString(it) }.toSet()
@@ -67,6 +77,11 @@ class Store(context: Context) {
         save()
     }
 
+    fun setDrivePrefs(v: DrivePrefs) {
+        drivePrefs = v
+        save()
+    }
+
     fun setCalPrefs(v: CalPrefs) {
         calPrefs = v
         save()
@@ -77,6 +92,14 @@ class Store(context: Context) {
             .put("version", 2)
             .put("look", look)
             .put("mode", calendarMode)
+            .put(
+                "drive",
+                JSONObject()
+                    .put("home", drivePrefs.home)
+                    .put("key", drivePrefs.key)
+                    .put("buffer", drivePrefs.buffer)
+                    .put("testDay", drivePrefs.testDay),
+            )
             .put(
                 "cal",
                 JSONObject()
