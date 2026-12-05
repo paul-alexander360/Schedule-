@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Screen { Calendar, Settings }
+enum class Screen { Calendar, Meals, Recipes, Settings }
 
 /** What the screens need to know about Google Calendar. */
 data class CalState(
@@ -159,6 +159,11 @@ fun App(store: Store) {
         },
     )
 
+    // Meals and recipes, saved in meals.json.
+    val mealStore = remember { MealStore(ctx.applicationContext) }
+    var mealData by remember { mutableStateOf(mealStore.load()) }
+    val meals = MealsState(mealData) { mealData = it; mealStore.save(it) }
+
     var lookKey by remember { mutableStateOf(store.look) }
     var mode by remember { mutableStateOf(store.calendarMode) }
     var screen by remember { mutableStateOf(Screen.Calendar) }
@@ -166,7 +171,7 @@ fun App(store: Store) {
 
     BackHandler(enabled = screen != Screen.Calendar) { screen = Screen.Calendar }
 
-    CompositionLocalProvider(LocalLook provides look, LocalTraffic provides traffic, LocalBlink provides blink) {
+    CompositionLocalProvider(LocalLook provides look, LocalTraffic provides traffic, LocalBlink provides blink, LocalMeals provides meals) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -181,6 +186,8 @@ fun App(store: Store) {
                     onMode = { mode = it; store.setCalendarMode(it) },
                     cal = cal,
                 )
+                Screen.Meals -> MealsScreen()
+                Screen.Recipes -> RecipesScreen()
                 Screen.Settings -> SettingsScreen(
                     lookKey = lookKey,
                     onLook = { lookKey = it; store.setLook(it) },
@@ -235,6 +242,8 @@ private fun Header(onPick: (Screen) -> Unit) {
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                 DropdownMenuItem(text = { MenuText("Calendar") }, onClick = { open = false; onPick(Screen.Calendar) })
+                DropdownMenuItem(text = { MenuText("Meals") }, onClick = { open = false; onPick(Screen.Meals) })
+                DropdownMenuItem(text = { MenuText("Recipes") }, onClick = { open = false; onPick(Screen.Recipes) })
                 DropdownMenuItem(text = { MenuText("Settings") }, onClick = { open = false; onPick(Screen.Settings) })
             }
         }

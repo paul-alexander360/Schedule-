@@ -100,6 +100,8 @@ fun BoardScreen(mode: String, onMode: (String) -> Unit, cal: CalState) {
     val today = LocalDate.now()
     var cur by remember { mutableStateOf(today) }
     var detail by remember { mutableStateOf<Ev?>(null) }
+    var mealDay by remember { mutableStateOf<LocalDate?>(null) }
+    val onMeal: (LocalDate) -> Unit = { mealDay = it }
 
     val start: LocalDate
     val days: Int
@@ -206,7 +208,7 @@ fun BoardScreen(mode: String, onMode: (String) -> Unit, cal: CalState) {
                             ) {
                                 for (c in 0 until 7) {
                                     val d = start.plusDays((r * 7 + c).toLong())
-                                    DayBox(d, d == today, showMonth = days > 7 || mode == "next7", big = rows == 1, events[d].orEmpty(), onTap)
+                                    DayBox(d, d == today, showMonth = days > 7 || mode == "next7", big = rows == 1, events[d].orEmpty(), onTap, onMeal)
                                 }
                             }
                         }
@@ -215,10 +217,11 @@ fun BoardScreen(mode: String, onMode: (String) -> Unit, cal: CalState) {
             }
             ColorKey(calendars.filter { cal.prefs.shows(it) }.map { it.copy(name = cal.prefs.nameOf(it)) })
             Spacer(Modifier.height(10.dp))
-            TodayPanel(stack, events[today].orEmpty(), cal, onTap)
+            TodayPanel(stack, events[today].orEmpty(), cal, onTap, onMeal)
         }
     }
     detail?.let { EventDialog(it) { detail = null } }
+    mealDay?.let { MealDialog(it) { mealDay = null } }
 }
 
 /** The navigation bar: one outlined bar of equal-height buttons with thin dividers. */
@@ -255,7 +258,7 @@ fun NavBar(items: List<String>, selected: Int, thickBefore: Int, onClick: (Int) 
 @Composable
 private fun RowScope.DayBox(
     d: LocalDate, isToday: Boolean, showMonth: Boolean, big: Boolean,
-    evs: List<Ev>, onTap: (Ev) -> Unit,
+    evs: List<Ev>, onTap: (Ev) -> Unit, onMeal: (LocalDate) -> Unit,
 ) {
     val look = LocalLook.current
     val tint = if (isToday) look.accent else look.panelMute
@@ -272,7 +275,7 @@ private fun RowScope.DayBox(
             for (e in evs) EvChip(e, onTap)
         }
         Spacer(Modifier.height(6.dp))
-        DinnerBox()
+        DinnerBox(d, onMeal)
     }
 }
 
@@ -428,17 +431,19 @@ private fun EventDialog(e: Ev, onClose: () -> Unit) {
 }
 
 @Composable
-private fun DinnerBox() {
+private fun DinnerBox(d: LocalDate, onMeal: (LocalDate) -> Unit) {
     val look = LocalLook.current
+    val dinner = LocalMeals.current.data.day(d).dinner
     Column(
         Modifier
             .fillMaxWidth()
             .clip(panelShape(11.dp))
             .background(look.panelSoft)
+            .clickable { onMeal(d) }
             .padding(horizontal = 9.dp, vertical = 6.dp)
     ) {
         Text("Dinner", style = body(12.sp, 700, look.panelMute))
-        Text("+ add", style = chalk(15.sp, look.panelInk))
+        Text(dinner.ifBlank { "+ add" }, style = chalk(15.sp, look.panelInk))
     }
 }
 
@@ -482,6 +487,10 @@ private fun ColumnScope.MonthGrid(start: LocalDate, days: Int, month: Int, today
                             }
                         }
                         if (evs.size > 3) Text("+${evs.size - 3} more", style = body(12.sp, 800, look.panelMute))
+                        val din = LocalMeals.current.data.day(d).dinner
+                        if (din.isNotBlank()) {
+                            Text("Dinner: $din", style = body(12.sp, 800, look.panelMute), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
@@ -491,27 +500,37 @@ private fun ColumnScope.MonthGrid(start: LocalDate, days: Int, month: Int, today
 
 /** Bottom row: Tonight's dinner (25%) and Still today (75%). Stacked on narrow screens. */
 @Composable
-private fun TodayPanel(stack: Boolean, todays: List<Ev>, cal: CalState, onTap: (Ev) -> Unit) {
+private fun TodayPanel(stack: Boolean, todays: List<Ev>, cal: CalState, onTap: (Ev) -> Unit, onMeal: (LocalDate) -> Unit) {
     if (stack) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            DinnerCard(Modifier.fillMaxWidth().heightIn(min = 100.dp))
+            DinnerCard(Modifier.fillMaxWidth().heightIn(min = 100.dp), onMeal)
             StillTodayCard(Modifier.fillMaxWidth().heightIn(min = 120.dp), todays, cal, onTap, oneColumn = true)
         }
     } else {
         Row(Modifier.fillMaxWidth().height(150.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            DinnerCard(Modifier.weight(1f).fillMaxHeight())
+            DinnerCard(Modifier.weight(1f).fillMaxHeight(), onMeal)
             StillTodayCard(Modifier.weight(3f).fillMaxHeight(), todays, cal, onTap, oneColumn = false)
         }
     }
 }
 
 @Composable
-private fun DinnerCard(modifier: Modifier) {
+private fun DinnerCard(modifier: Modifier, onMeal: (LocalDate) -> Unit) {
     val look = LocalLook.current
-    Column(modifier.panel().padding(horizontal = 16.dp, vertical = 12.dp)) {
+    val today = LocalDate.now()
+    val m = LocalMeals.current.data.day(today)
+    Column(modifier.panel().clickable { onMeal(today) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text("Tonight’s dinner", style = body(14.sp, 800, look.panelMute))
         Spacer(Modifier.height(6.dp))
-        Text("Not planned yet", style = chalk(30.sp, look.panelInk))
+        Text(m.dinner.ifBlank { "Not planned yet" }, style = chalk(30.sp, look.panelInk), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        for (s in listOf("breakfast", "lunch")) {
+            if (m.get(s).isNotBlank()) {
+                Row(Modifier.padding(top = 4.dp)) {
+                    Text(SLOT_LABEL[s] ?: s, Modifier.width(76.dp), style = body(14.sp, 800, look.panelMute))
+                    Text(m.get(s), style = body(15.sp, 800, look.panelInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 
