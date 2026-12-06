@@ -87,7 +87,7 @@ data class MealData(
 data class Extra(val id: String, val text: String, val costco: Boolean = false)
 
 /** A week's shopping choices: which items go to Costco, and extra items. */
-data class ShopWeek(val costco: Set<String> = emptySet(), val extras: List<Extra> = emptyList())
+data class ShopWeek(val costco: Set<String> = emptySet(), val extras: List<Extra> = emptyList(), val removed: Set<String> = emptySet())
 
 data class MealCount(val name: String, val times: Int, val slots: Set<String>)
 
@@ -136,7 +136,9 @@ class MealStore(context: Context) {
                         val extras = if (ea == null) emptyList() else (0 until ea.length()).mapNotNull { i ->
                             ea.optJSONObject(i)?.let { e -> Extra(e.optString("id"), e.optString("text"), e.optBoolean("costco")) }
                         }.filter { it.text.isNotBlank() }
-                        shop[LocalDate.parse(k)] = ShopWeek(costco, extras)
+                        val ra = w.optJSONArray("removed")
+                        val removed = if (ra == null) emptySet() else (0 until ra.length()).map { ra.optString(it) }.toSet()
+                        shop[LocalDate.parse(k)] = ShopWeek(costco, extras, removed)
                     } catch (e: Exception) {
                         Log.w("FridgeBoard", "Skipped a shopping week: $k", e)
                     }
@@ -169,7 +171,7 @@ class MealStore(context: Context) {
                     for ((k, w) in d.shop) {
                         val ea = JSONArray()
                         for (e in w.extras) ea.put(JSONObject().put("id", e.id).put("text", e.text).put("costco", e.costco))
-                        so.put(k.toString(), JSONObject().put("costco", JSONArray(w.costco.toList())).put("extras", ea))
+                        so.put(k.toString(), JSONObject().put("costco", JSONArray(w.costco.toList())).put("extras", ea).put("removed", JSONArray(w.removed.toList())))
                     }
                 })
             val tmp = File(dir, "meals.json.tmp")
