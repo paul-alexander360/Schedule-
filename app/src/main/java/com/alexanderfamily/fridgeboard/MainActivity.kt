@@ -1,7 +1,11 @@
 package com.alexanderfamily.fridgeboard
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import androidx.compose.material3.HorizontalDivider
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
@@ -247,6 +251,7 @@ fun App(store: Store) {
 
 @Composable
 private fun Header(onPick: (Screen) -> Unit, onSlideshow: () -> Unit) {
+    val menuCtx = LocalContext.current
     val look = LocalLook.current
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
@@ -295,6 +300,8 @@ private fun Header(onPick: (Screen) -> Unit, onSlideshow: () -> Unit) {
                 DropdownMenuItem(text = { MenuText("Photos") }, onClick = { open = false; onPick(Screen.Photos) })
                 DropdownMenuItem(text = { MenuText("Slideshow") }, onClick = { open = false; onSlideshow() })
                 DropdownMenuItem(text = { MenuText("Settings") }, onClick = { open = false; onPick(Screen.Settings) })
+                HorizontalDivider()
+                DropdownMenuItem(text = { MenuText("Close app") }, onClick = { open = false; closeApp(menuCtx) })
             }
         }
         Text(time, style = TextStyle(fontFamily = Kalam, fontWeight = FontWeight.Bold, fontSize = if (small) 34.sp else 44.sp, color = look.ink))
@@ -306,4 +313,11 @@ private fun Header(onPick: (Screen) -> Unit, onSlideshow: () -> Unit) {
 @Composable
 private fun MenuText(s: String) {
     Text(s, style = TextStyle(fontFamily = Nunito, fontWeight = FontWeight(800), fontSize = 18.sp))
+}
+
+/** Closes the board and removes it from the recent apps list. */
+private fun closeApp(ctx: Context) {
+    var c: Context? = ctx
+    while (c is ContextWrapper && c !is Activity) c = c.baseContext
+    (c as? Activity)?.finishAndRemoveTask()
 }
