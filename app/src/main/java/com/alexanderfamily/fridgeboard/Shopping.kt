@@ -3,6 +3,8 @@ package com.alexanderfamily.fridgeboard
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -184,8 +186,16 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
     val d = ms.data
     val sw = d.shop[week] ?: ShopWeek()
     val res = Shop.build(d, week)
-    val rows = res.items.map { Row2(it.key, null, it.section, it.label(), it.forMeals.joinToString(", "), it.key in sw.costco) } +
+    val removedCount = res.items.count { it.key in sw.removed }
+    val rows = res.items.filter { it.key !in sw.removed }.map { Row2(it.key, null, it.section, it.label(), it.forMeals.joinToString(", "), it.key in sw.costco) } +
         sw.extras.map { Row2(null, it.id, Shop.section(it.text), it.text, "", it.costco) }
+    fun listText(): String {
+        fun lines(c: Boolean) = rows.filter { it.costco == c }.sortedBy { it.text.lowercase() }.map { "- " + it.text }
+        val parts = mutableListOf<String>()
+        if (rows.any { it.costco }) parts += listOf("Costco") + lines(true) + listOf("")
+        parts += listOf("Grocery store") + lines(false)
+        return parts.joinToString("\n")
+    }
     fun setWeek(w: ShopWeek) = ms.set(d.copy(shop = d.shop + (week to w)))
     val fmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
 
@@ -196,7 +206,7 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
         Text("Shopping · ${week.format(fmt)} – ${week.plusDays(6).format(fmt)}", style = body(26.sp, 900, look.ink))
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             NavBar(
-                items = listOf("‹", "This week", "›", if (copied) "Copied" else "Copy lists"),
+                items = listOf("‹", "This week", "›", "Text list", if (copied) "Copied" else "Copy lists"),
                 selected = -1,
                 thickBefore = 3,
                 onClick = { i ->
@@ -206,10 +216,16 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
                         1 -> week = wkStart(LocalDate.now())
                         2 -> week = week.plusWeeks(1)
                         3 -> {
-                            fun lines(c: Boolean) = rows.filter { it.costco == c }.sortedBy { it.text.lowercase() }.map { "- " + it.text }
-                            val text = (listOf("Costco") + lines(true) + listOf("", "Grocery store") + lines(false)).joinToString("\n")
+                            val i2 = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).putExtra("sms_body", listText())
+                            try {
+                                ctx.startActivity(i2)
+                            } catch (_: Exception) {
+                                ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, listText()), "Send list"))
+                            }
+                        }
+                        4 -> {
                             (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                                .setPrimaryClip(ClipData.newPlainText("Shopping list", text))
+                                .setPrimaryClip(ClipData.newPlainText("Shopping list", listText()))
                             copied = true
                         }
                     }
@@ -254,14 +270,18 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
                                 Text(r.text, style = body(17.sp, 800, look.panelInk))
                                 if (r.sub.isNotEmpty()) Text(r.sub, style = body(13.sp, 700, look.panelMute))
                             }
-                            if (r.extraId != null) {
-                                Text(
-                                    "✕",
-                                    style = body(18.sp, 900, Color(0xFFFF9B8A)),
-                                    modifier = Modifier.clickable {
-                                        setWeek(sw.copy(extras = sw.extras.filter { it.id != r.extraId }))
-                                    }.padding(12.dp),
+                            Row(
+                                Modifier.clickable {
+                                    if (r.extraId != null) setWeek(sw.copy(extras = sw.extras.filter { it.id != r.extraId }))
+                                    else if (r.key != null) setWeek(sw.copy(removed = sw.removed + r.key))
+                                },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = false, onCheckedChange = null,
+                                    colors = CheckboxDefaults.colors(uncheckedColor = Color(0xFFFF9B8A)),
                                 )
+                                Text("Remove", style = body(14.sp, 800, Color(0xFFFF9B8A)), modifier = Modifier.padding(end = 10.dp))
                             }
                             Row(
                                 Modifier.clickable {
@@ -307,6 +327,13 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
                     }
                 }
             }
+        }
+        if (removedCount > 0) {
+            Text(
+                "Bring back $removedCount removed item${if (removedCount == 1) "" else "s"}",
+                style = body(16.sp, 800, look.accent),
+                modifier = Modifier.clickable { setWeek(sw.copy(removed = emptySet())) }.padding(vertical = 8.dp),
+            )
         }
     }
 }
