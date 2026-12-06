@@ -2,6 +2,9 @@ package com.alexanderfamily.fridgeboard
 
 import android.Manifest
 import android.app.Activity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -207,6 +210,9 @@ fun App(store: Store) {
     val look = lookFor(lookKey)
 
     BackHandler(enabled = screen != Screen.Calendar) { screen = Screen.Calendar }
+    // On the calendar, Back asks before closing the board.
+    var askClose by remember { mutableStateOf(false) }
+    BackHandler(enabled = screen == Screen.Calendar) { askClose = true }
 
     CompositionLocalProvider(LocalLook provides look, LocalTraffic provides traffic, LocalBlink provides blink, LocalMeals provides meals, LocalShow provides show) {
         Box(Modifier.fillMaxSize()) {
@@ -240,6 +246,21 @@ fun App(store: Store) {
             val found = mealData.recipeBy(name)
             if (found != null) RecipeDialog(found.first, found.second) { recipeFor = null }
             else RecipeDialog(null, Recipe(name = name)) { recipeFor = null }
+        }
+        if (askClose) {
+            AlertDialog(
+                onDismissRequest = { askClose = false },
+                confirmButton = {
+                    TextButton(onClick = { askClose = false; closeApp(ctx) }) {
+                        Text("Close", style = body(16.sp, 800, Color(0xFF263C50)))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { askClose = false }) { Text("Stay", style = body(16.sp, 800, Color(0xFF263C50))) }
+                },
+                title = { Text("Close Fridge Board?", style = body(22.sp, 900, Color(0xFF2B2319))) },
+                text = { Text("Everything is saved. Open it again from its icon.", style = body(15.sp, 700, Color(0xFF5A4A35))) },
+            )
         }
         if (showing) {
             BackHandler { showing = false; Idle.last = SystemClock.elapsedRealtime() }
