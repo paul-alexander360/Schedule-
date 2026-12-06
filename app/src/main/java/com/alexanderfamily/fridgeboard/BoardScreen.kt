@@ -268,11 +268,20 @@ private fun RowScope.DayBox(
             Text(dn, style = body(13.sp, 800, tint))
             Text("${d.dayOfMonth}", style = chalk(if (big) 30.sp else 24.sp, if (isToday) look.accent else look.panelInk))
         }
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (e in evs) EvChip(e, onTap)
+        // Short day boxes show each appointment as one line; taller boxes show more.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val per = if (maxHeight == Dp.Infinity || evs.isEmpty()) 999.dp else (maxHeight - 6.dp * (evs.size - 1)) / evs.size
+            val detail = when {
+                per < 60.dp -> 0
+                per < 100.dp -> 1
+                else -> 2
+            }
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(if (detail == 0) 4.dp else 6.dp),
+            ) {
+                for (e in evs) EvChip(e, onTap, detail)
+            }
         }
         Spacer(Modifier.height(6.dp))
         DinnerBox(d, onMeal)
@@ -295,7 +304,7 @@ fun timeText(e: Ev): String {
 
 /** One appointment on a day: magnet colour bar, title in chalk, time underneath. */
 @Composable
-private fun EvChip(e: Ev, onTap: (Ev) -> Unit) {
+private fun EvChip(e: Ev, onTap: (Ev) -> Unit, detail: Int = 2) {
     val look = LocalLook.current
     val c = Color(e.color)
     val paper = !look.shadow
@@ -312,14 +321,20 @@ private fun EvChip(e: Ev, onTap: (Ev) -> Unit) {
             .background(bg)
             .then(if (warn != null) Modifier.border(3.dp, warn, panelShape(11.dp)) else Modifier)
             .clickable { onTap(e) }
-            .padding(start = 4.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+            .padding(start = 4.dp, end = 6.dp, top = if (detail == 0) 3.dp else 6.dp, bottom = if (detail == 0) 3.dp else 6.dp)
     ) {
         if (!paper) {
             Box(Modifier.width(5.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(c))
         }
         Column(Modifier.padding(start = if (paper) 4.dp else 6.dp)) {
-            Text(e.title, style = chalk(15.sp, title))
+            Text(
+                e.title, style = chalk(15.sp, title),
+                maxLines = if (detail == 2) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (detail == 0) return@Column
             Text(timeText(e), style = body(12.sp, 700, sub), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (leave != null && detail == 1) Text(leave, style = body(12.sp, 900, title), maxLines = 1)
+            if (detail == 1) return@Column
             if (e.location.isNotBlank()) {
                 Text(
                     "at " + e.location.substringBefore(",").trim(),
