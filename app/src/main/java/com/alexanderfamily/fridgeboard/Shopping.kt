@@ -196,6 +196,7 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
     var newItem by remember { mutableStateOf("") }
     var copied by remember { mutableStateOf(false) }
     var showQr by remember { mutableStateOf(false) }
+    var keepMissing by remember { mutableStateOf(false) }
     val d = ms.data
     val sw = d.shop[week] ?: ShopWeek()
     val res = Shop.build(d, week)
@@ -213,6 +214,29 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
     val fmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
 
     if (showQr) QrDialog(listText()) { showQr = false }
+    if (keepMissing) {
+        AlertDialog(
+            onDismissRequest = { keepMissing = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    keepMissing = false
+                    try {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.keep")))
+                    } catch (_: Exception) {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.keep")))
+                    }
+                }) { Text("Get Google Keep", style = body(16.sp, 800, Color(0xFF263C50))) }
+            },
+            dismissButton = { TextButton(onClick = { keepMissing = false }) { Text("Not now", style = body(16.sp, 800, Color(0xFF263C50))) } },
+            title = { Text("Google Keep isn’t on this device", style = body(22.sp, 900, Color(0xFF2B2319))) },
+            text = {
+                Text(
+                    "Install Google Keep here and sign in with the same Google account as your phone. Then Send to Keep puts the list on your phone.",
+                    style = body(15.sp, 700, Color(0xFF5A4A35)),
+                )
+            },
+        )
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
@@ -221,7 +245,7 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
         Text("Shopping · ${week.format(fmt)} – ${week.plusDays(6).format(fmt)}", style = body(26.sp, 900, look.ink))
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             NavBar(
-                items = listOf("‹", "This week", "›", "Send to phone", "Share", if (copied) "Copied" else "Copy lists"),
+                items = listOf("‹", "This week", "›", "Send to Keep", "QR code", "Share", if (copied) "Copied" else "Copy lists"),
                 selected = -1,
                 thickBefore = 3,
                 onClick = { i ->
@@ -230,8 +254,20 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
                         0 -> week = week.minusWeeks(1)
                         1 -> week = wkStart(LocalDate.now())
                         2 -> week = week.plusWeeks(1)
-                        3 -> showQr = true
-                        4 -> {
+                        3 -> {
+                            // Google Keep on this tablet, signed in to the same Google account, syncs the note to the phone.
+                            val keep = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .setPackage("com.google.android.keep")
+                                .putExtra(Intent.EXTRA_SUBJECT, "Shopping list · " + week.format(fmt))
+                                .putExtra(Intent.EXTRA_TEXT, listText())
+                            try {
+                                ctx.startActivity(keep)
+                            } catch (_: Exception) {
+                                keepMissing = true
+                            }
+                        }
+                        4 -> showQr = true
+                        5 -> {
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                                 .putExtra(Intent.EXTRA_SUBJECT, "Shopping list")
                                 .putExtra(Intent.EXTRA_TEXT, listText())
@@ -240,7 +276,7 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
                             } catch (_: Exception) {
                             }
                         }
-                        5 -> {
+                        6 -> {
                             (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                                 .setPrimaryClip(ClipData.newPlainText("Shopping list", listText()))
                             copied = true
