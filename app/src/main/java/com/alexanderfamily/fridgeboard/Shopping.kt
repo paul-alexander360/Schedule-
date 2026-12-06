@@ -3,6 +3,18 @@ package com.alexanderfamily.fridgeboard
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
@@ -183,6 +195,7 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
     var week by remember { mutableStateOf(wkStart(LocalDate.now())) }
     var newItem by remember { mutableStateOf("") }
     var copied by remember { mutableStateOf(false) }
+    var showQr by remember { mutableStateOf(false) }
     val d = ms.data
     val sw = d.shop[week] ?: ShopWeek()
     val res = Shop.build(d, week)
@@ -199,6 +212,8 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
     fun setWeek(w: ShopWeek) = ms.set(d.copy(shop = d.shop + (week to w)))
     val fmt = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
 
+    if (showQr) QrDialog(listText()) { showQr = false }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -206,7 +221,7 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
         Text("Shopping · ${week.format(fmt)} – ${week.plusDays(6).format(fmt)}", style = body(26.sp, 900, look.ink))
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             NavBar(
-                items = listOf("‹", "This week", "›", "Text list", if (copied) "Copied" else "Copy lists"),
+                items = listOf("‹", "This week", "›", "Send to phone", "Share", if (copied) "Copied" else "Copy lists"),
                 selected = -1,
                 thickBefore = 3,
                 onClick = { i ->
@@ -215,15 +230,17 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
                         0 -> week = week.minusWeeks(1)
                         1 -> week = wkStart(LocalDate.now())
                         2 -> week = week.plusWeeks(1)
-                        3 -> {
-                            val i2 = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).putExtra("sms_body", listText())
+                        3 -> showQr = true
+                        4 -> {
+                            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_SUBJECT, "Shopping list")
+                                .putExtra(Intent.EXTRA_TEXT, listText())
                             try {
-                                ctx.startActivity(i2)
+                                ctx.startActivity(Intent.createChooser(send, "Share the shopping list"))
                             } catch (_: Exception) {
-                                ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, listText()), "Send list"))
                             }
                         }
-                        4 -> {
+                        5 -> {
                             (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                                 .setPrimaryClip(ClipData.newPlainText("Shopping list", listText()))
                             copied = true
@@ -335,4 +352,42 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
             }
         }
     }
+}
+
+/** A QR code of the list. Point the phone's camera at it to get the list on the phone. */
+@Composable
+private fun QrDialog(text: String, onClose: () -> Unit) {
+    val img = remember(text) { qrBitmap(text) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text("Done", style = body(16.sp, 800, Color(0xFF263C50))) } },
+        title = { Text("Scan with your phone", style = body(22.sp, 900, Color(0xFF2B2319))) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (img != null) {
+                    Image(img, contentDescription = "QR code of the shopping list", modifier = Modifier.size(300.dp), filterQuality = FilterQuality.None)
+                    Text(
+                        "Open the camera on your phone and point it at the code. Tap the text that pops up, then copy it or share it to Notes or Messages.",
+                        style = body(15.sp, 700, Color(0xFF5A4A35)),
+                    )
+                } else {
+                    Text("The list is too long for one code. Use Share instead.", style = body(15.sp, 700, Color(0xFF5A4A35)))
+                }
+            }
+        },
+    )
+}
+
+private fun qrBitmap(text: String): ImageBitmap? = try {
+    val hints = mapOf(EncodeHintType.CHARACTER_SET to "UTF-8", EncodeHintType.MARGIN to 2, EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.L)
+    val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 720, 720, hints)
+    val px = IntArray(m.width * m.height)
+    for (y in 0 until m.height) for (x in 0 until m.width) {
+        px[y * m.width + x] = if (m.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+    }
+    val bmp = Bitmap.createBitmap(m.width, m.height, Bitmap.Config.ARGB_8888)
+    bmp.setPixels(px, 0, m.width, 0, 0, m.width, m.height)
+    bmp.asImageBitmap()
+} catch (e: Exception) {
+    null
 }
