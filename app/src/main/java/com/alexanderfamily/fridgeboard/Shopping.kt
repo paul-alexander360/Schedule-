@@ -325,15 +325,14 @@ fun ShoppingScreen(onRecipe: (String) -> Unit) {
                             }
                         }
                     }
+                    if (removedCount > 0) {
+                        Spacer(Modifier.height(12.dp))
+                        SmallButton("Bring back $removedCount removed item${if (removedCount == 1) "" else "s"}") {
+                            setWeek(sw.copy(removed = emptySet()))
+                        }
+                    }
                 }
             }
-        }
-        if (removedCount > 0) {
-            Text(
-                "Bring back $removedCount removed item${if (removedCount == 1) "" else "s"}",
-                style = body(16.sp, 800, look.accent),
-                modifier = Modifier.clickable { setWeek(sw.copy(removed = emptySet())) }.padding(vertical = 8.dp),
-            )
         }
     }
 }
