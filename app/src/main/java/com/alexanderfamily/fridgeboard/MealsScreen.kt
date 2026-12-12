@@ -1,5 +1,23 @@
 package com.alexanderfamily.fridgeboard
 
+import android.content.Intent
+import android.net.Uri
+import android.util.Log
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -315,15 +333,23 @@ private fun suggestWeek(d0: MealData, week: LocalDate): MealData {
     return d
 }
 
-/** Recipes page: cards for every saved meal. */
+/** Recipes page: cards for every saved meal, with a bar for adding and searching. */
 @Composable
 fun RecipesScreen() {
     val look = LocalLook.current
     val ms = LocalMeals.current
     var open by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
     val counts = ms.data.counts()
-    val list = ms.data.recipes.entries.sortedBy { it.value.name.lowercase() }
+    val all = ms.data.recipes.entries.sortedBy { it.value.name.lowercase() }
+    val q = query.trim()
+    // Search matches the name or any ingredient.
+    val list = if (!searching || q.isEmpty()) all else all.filter {
+        it.value.name.contains(q, ignoreCase = true) || it.value.ingredients.contains(q, ignoreCase = true)
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val perRow = maxOf(1, ((maxWidth - 48.dp) / 300.dp).toInt())
@@ -332,12 +358,42 @@ fun RecipesScreen() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Recipes", style = body(28.sp, 900, look.ink))
-            NavBar(items = listOf("+ Recipe"), selected = -1, thickBefore = -1, onClick = { creating = true })
-            if (list.isEmpty()) {
+            // Recipe tools. Add new buttons to the end of this list as features arrive.
+            NavBar(items = listOf("+ Recipe", "Search"), selected = if (searching) 1 else -1, thickBefore = -1, onClick = { i ->
+                when (i) {
+                    0 -> creating = true
+                    1 -> {
+                        searching = !searching
+                        if (!searching) query = ""
+                    }
+                }
+            })
+            if (searching) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text("Search by name or ingredient", style = body(16.sp, 700, look.mute)) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            TextButton(onClick = { query = "" }) { Text("Clear", style = body(14.sp, 800, look.mute)) }
+                        }
+                    },
+                    textStyle = body(18.sp, 800, look.ink),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = look.ink, unfocusedTextColor = look.ink,
+                        focusedBorderColor = look.ink, unfocusedBorderColor = look.mute, cursorColor = look.ink,
+                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().focusRequester(focus),
+                )
+                LaunchedEffect(Unit) { focus.requestFocus() }
+            }
+            if (all.isEmpty()) {
                 Text(
                     "No recipes yet. Plan a meal twice and it’s saved here automatically, or add one now.",
                     style = body(16.sp, 700, look.mute),
                 )
+            } else if (list.isEmpty()) {
+                Text("No recipes match “$q”.", style = body(16.sp, 700, look.mute))
             }
             for (row in list.chunked(perRow)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -353,6 +409,7 @@ fun RecipesScreen() {
                                 if (r.auto) Tag("Saved automatically", Color(0xFF2F6FDE))
                                 if (ing > 0) Tag("$ing ingredient${if (ing > 1) "s" else ""}", Color(0xFF1F9D6B))
                                 else Tag("Add ingredients", Color(0xFFE8452C))
+                                if (r.url.isNotBlank()) Tag("Web page", Color(0xFF8E5BD0))
                             }
                             Text("Planned $n time${if (n == 1) "" else "s"}", style = body(14.sp, 700, look.panelMute))
                         }
@@ -378,16 +435,29 @@ private fun Tag(text: String, c: Color) {
     )
 }
 
-/** Edit a recipe: name and ingredients, one per line. */
+/**
+ * Edit a recipe: name, web page link and ingredients, one per line.
+ * Closes only with Save or Cancel (or Delete): tapping outside to hide the keyboard keeps it open.
+ * The buttons sit at the top so the keyboard never covers them.
+ */
 @Composable
 fun RecipeDialog(id: String?, r: Recipe, onClose: () -> Unit) {
     val ms = LocalMeals.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var name by remember(id) { mutableStateOf(r.name) }
+    var url by remember(id) { mutableStateOf(r.url) }
     var ing by remember(id) { mutableStateOf(r.ingredients) }
+    var loading by remember(id) { mutableStateOf(false) }
+    var note by remember(id) { mutableStateOf<String?>(null) }
+    var undo by remember(id) { mutableStateOf<String?>(null) } // ingredients before an import replaced them
 
     fun save() {
         val nm = name.trim()
-        if (nm.isEmpty()) return
+        if (nm.isEmpty()) {
+            note = "Give the recipe a name first."
+            return
+        }
         var d = ms.data
         // Renaming a recipe renames it in the meal plan too.
         if (id != null && r.name.isNotBlank() && MealData.rnorm(r.name) != MealData.rnorm(nm)) {
@@ -399,47 +469,119 @@ fun RecipeDialog(id: String?, r: Recipe, onClose: () -> Unit) {
         }
         val key = id ?: d.recipeBy(nm)?.first ?: MealData.rid(nm)
         val auto = r.auto && ing.isBlank()
-        d = d.copy(recipes = d.recipes + (key to Recipe(nm, ing.trim(), auto, if (r.added > 0) r.added else System.currentTimeMillis())))
+        val link = RecipeImport.normalize(url)
+        d = d.copy(recipes = d.recipes + (key to Recipe(nm, ing.trim(), auto, if (r.added > 0) r.added else System.currentTimeMillis(), link)))
         ms.set(d)
         onClose()
     }
 
-    AlertDialog(
-        onDismissRequest = onClose,
-        confirmButton = { TextButton(onClick = { save() }) { Text("Save", style = body(16.sp, 900, Blue)) } },
-        dismissButton = {
-            Row {
-                if (id != null) {
-                    TextButton(onClick = {
-                        val d = ms.data
-                        ms.set(d.copy(recipes = d.recipes - id, noAuto = d.noAuto + MealData.rnorm(r.name)))
-                        onClose()
-                    }) { Text("Delete", style = body(16.sp, 800, Red)) }
+    fun fetchFromPage() {
+        if (url.isBlank() || loading) return
+        loading = true
+        note = null
+        scope.launch {
+            try {
+                val w = withContext(Dispatchers.IO) { RecipeImport.fetch(url) }
+                val old = ing
+                ing = w.ingredients.joinToString("\n")
+                undo = if (old.isNotBlank() && old.trim() != ing.trim()) old else null
+                if (name.isBlank() && w.name.isNotBlank()) name = w.name
+                val n = w.ingredients.size
+                note = "Got $n ingredient${if (n == 1) "" else "s"} from the page." + if (undo != null) " The old list was replaced." else ""
+            } catch (e: RecipeImport.Problem) {
+                note = e.message
+            } catch (e: Exception) {
+                Log.w("FridgeBoard", "Recipe import failed", e)
+                note = "Couldn’t read that page."
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = AlertDialogDefaults.containerColor,
+            modifier = Modifier.padding(16.dp).widthIn(max = 640.dp).fillMaxWidth().imePadding(),
+        ) {
+            Column(Modifier.padding(start = 24.dp, end = 16.dp, top = 16.dp, bottom = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (id == null) "New recipe" else r.name, style = chalk(24.sp, Ink),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onClose) { Text("Cancel", style = body(16.sp, 800, Mute)) }
+                    TextButton(onClick = { save() }) { Text("Save", style = body(16.sp, 900, Blue)) }
                 }
-                TextButton(onClick = onClose) { Text("Cancel", style = body(16.sp, 800, Mute)) }
+                Column(
+                    Modifier.padding(end = 8.dp, top = 8.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (r.auto) Text("Saved automatically because you’ve planned it more than once.", style = body(14.sp, 700, Mute))
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it }, singleLine = true,
+                        label = { Text("Name") }, textStyle = body(18.sp, 800, Ink), colors = dialogFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = url, onValueChange = { url = it }, singleLine = true,
+                        label = { Text("Recipe web page (link)") },
+                        placeholder = { Text("https://…") },
+                        textStyle = body(16.sp, 700, Ink), colors = dialogFieldColors(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (url.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { fetchFromPage() }, enabled = !loading) {
+                                Text(if (loading) "Getting ingredients…" else "Get ingredients from page", style = body(15.sp, 900, Blue))
+                            }
+                            TextButton(onClick = {
+                                try {
+                                    ctx.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(RecipeImport.normalize(url))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                } catch (e: Exception) {
+                                    note = "No app on this tablet can open that link."
+                                }
+                            }) { Text("Open page", style = body(15.sp, 800, Mute)) }
+                        }
+                    }
+                    note?.let { msg ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(msg, style = body(14.sp, 800, Mute), modifier = Modifier.weight(1f, fill = false))
+                            val u = undo
+                            if (u != null) {
+                                TextButton(onClick = { ing = u; undo = null; note = "Put the old list back." }) {
+                                    Text("Undo", style = body(14.sp, 900, Blue))
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = ing, onValueChange = { ing = it },
+                        label = { Text("Ingredients, one per line") },
+                        placeholder = { Text("1 lb ground beef\n8 tortillas\n2 cups shredded cheese") },
+                        textStyle = body(16.sp, 700, Ink), colors = dialogFieldColors(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
+                    )
+                    Text(
+                        "Start a line with an amount (“2 cups rice”) so the shopping list can add them up later.",
+                        style = body(13.sp, 700, Mute),
+                    )
+                    if (id != null) {
+                        TextButton(onClick = {
+                            val d = ms.data
+                            ms.set(d.copy(recipes = d.recipes - id, noAuto = d.noAuto + MealData.rnorm(r.name)))
+                            onClose()
+                        }) { Text("Delete recipe", style = body(16.sp, 800, Red)) }
+                    }
+                }
             }
-        },
-        title = { Text(if (id == null) "New recipe" else r.name, style = chalk(24.sp, Ink)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (r.auto) Text("Saved automatically because you’ve planned it more than once.", style = body(14.sp, 700, Mute))
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it }, singleLine = true,
-                    label = { Text("Name") }, textStyle = body(18.sp, 800, Ink), colors = dialogFieldColors(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = ing, onValueChange = { ing = it },
-                    label = { Text("Ingredients, one per line") },
-                    placeholder = { Text("1 lb ground beef\n8 tortillas\n2 cups shredded cheese") },
-                    textStyle = body(16.sp, 700, Ink), colors = dialogFieldColors(),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp),
-                )
-                Text(
-                    "Start a line with an amount (“2 cups rice”) so the shopping list can add them up later.",
-                    style = body(13.sp, 700, Mute),
-                )
-            }
-        },
-    )
+        }
+    }
 }
