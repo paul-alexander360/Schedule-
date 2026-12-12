@@ -12,6 +12,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -345,6 +347,13 @@ fun RecipesScreen() {
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    // Results filter as you type; Search (button or keyboard key) puts the keyboard away so they show.
+    fun runSearch() {
+        keyboard?.hide()
+        focusManager.clearFocus()
+    }
     val counts = ms.data.counts()
     val all = ms.data.recipes.entries.sortedBy { it.value.name.lowercase() }
     val q = query.trim()
@@ -371,6 +380,7 @@ fun RecipesScreen() {
                 }
             })
             if (searching) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
                     placeholder = { Text("Search by name or ingredient", style = body(16.sp, 700, look.mute)) },
@@ -385,9 +395,18 @@ fun RecipesScreen() {
                         focusedBorderColor = look.ink, unfocusedBorderColor = look.mute, cursorColor = look.ink,
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().focusRequester(focus),
+                    keyboardActions = KeyboardActions(onSearch = { runSearch() }, onDone = { runSearch() }),
+                    modifier = Modifier.widthIn(max = 520.dp).weight(1f, fill = false).fillMaxWidth().focusRequester(focus),
                 )
+                SmallButton("Search") { runSearch() }
+                }
                 LaunchedEffect(Unit) { focus.requestFocus() }
+                if (q.isNotEmpty() && list.isNotEmpty()) {
+                    Text(
+                        "${list.size} recipe${if (list.size == 1) "" else "s"} with “$q” in the name or ingredients",
+                        style = body(16.sp, 800, look.ink),
+                    )
+                }
             }
             if (all.isEmpty()) {
                 Text(
