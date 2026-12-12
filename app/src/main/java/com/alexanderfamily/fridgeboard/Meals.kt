@@ -28,7 +28,7 @@ data class DayMeals(val breakfast: String = "", val lunch: String = "", val dinn
     fun isEmpty() = breakfast.isBlank() && lunch.isBlank() && dinner.isBlank()
 }
 
-data class Recipe(val name: String, val ingredients: String = "", val auto: Boolean = false, val added: Long = 0)
+data class Recipe(val name: String, val ingredients: String = "", val auto: Boolean = false, val added: Long = 0, val url: String = "")
 
 data class MealData(
     val meals: Map<LocalDate, DayMeals> = emptyMap(),
@@ -120,7 +120,7 @@ class MealStore(context: Context) {
                     val r = ro.optJSONObject(k) ?: continue
                     val name = r.optString("name").trim()
                     if (name.isEmpty()) continue
-                    recipes[k] = Recipe(name, r.optString("ingredients"), r.optBoolean("auto"), r.optLong("added"))
+                    recipes[k] = Recipe(name, r.optString("ingredients"), r.optBoolean("auto"), r.optLong("added"), r.optString("url"))
                 }
             }
             val na = o.optJSONArray("noAuto")
@@ -160,7 +160,7 @@ class MealStore(context: Context) {
             }
             val recipes = JSONObject()
             for ((k, r) in d.recipes) {
-                recipes.put(k, JSONObject().put("name", r.name).put("ingredients", r.ingredients).put("auto", r.auto).put("added", r.added))
+                recipes.put(k, JSONObject().put("name", r.name).put("ingredients", r.ingredients).put("auto", r.auto).put("added", r.added).put("url", r.url))
             }
             val o = JSONObject()
                 .put("version", 1)
