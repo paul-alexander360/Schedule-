@@ -104,6 +104,8 @@ fun SettingsScreen(lookKey: String, onLook: (String) -> Unit, cal: CalState) {
 
         SlideshowCard()
 
+        KeepCard()
+
         UpdateCard()
 
         Spacer(Modifier.height(8.dp))
@@ -386,5 +388,35 @@ private fun SlideshowCard() {
             )
         }
         Text("Add photos from the menu: Photos. Tap anywhere to leave the slideshow.", style = body(14.sp, 700, look.panelMute))
+    }
+}
+
+/** The shopping list goes to the phone through Google Keep: a link to get it. */
+@Composable
+private fun KeepCard() {
+    val look = LocalLook.current
+    val ctx = LocalContext.current
+    Column(
+        Modifier.widthIn(max = 640.dp).fillMaxWidth().panel().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Google Keep", style = body(20.sp, 900, look.panelInk))
+        Text(
+            "Send to Keep on the Shopping list puts the list in Google Keep. Install Keep here and sign in with the same Google account as your phone.",
+            style = body(15.sp, 700, look.panelMute),
+        )
+        GhostButton("Get Google Keep") {
+            try {
+                ctx.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=com.google.android.keep"))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            } catch (_: Exception) {
+                ctx.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.keep"))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
     }
 }
