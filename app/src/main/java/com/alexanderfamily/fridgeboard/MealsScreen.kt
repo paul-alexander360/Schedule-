@@ -19,6 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -435,6 +437,23 @@ private fun Tag(text: String, c: Color) {
     )
 }
 
+/** A boxed button for the recipe editor: filled blue, or blue outline. */
+@Composable
+private fun BoxButton(label: String, filled: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(if (filled) (if (enabled) Blue else Mute) else Color.Transparent)
+            .border(2.dp, if (enabled) Blue else Mute, shape)
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = body(15.sp, 900, if (filled) Color.White else Blue))
+    }
+}
+
 /**
  * Edit a recipe: name, web page link and ingredients, one per line.
  * Closes only with Save or Cancel (or Delete): tapping outside to hide the keyboard keeps it open.
@@ -536,11 +555,9 @@ fun RecipeDialog(id: String?, r: Recipe, onClose: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (url.isNotBlank()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { fetchFromPage() }, enabled = !loading) {
-                                Text(if (loading) "Getting ingredients…" else "Get ingredients from page", style = body(15.sp, 900, Blue))
-                            }
-                            TextButton(onClick = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            BoxButton(if (loading) "Getting ingredients…" else "Get ingredients", filled = true, enabled = !loading) { fetchFromPage() }
+                            BoxButton("Open page") {
                                 try {
                                     ctx.startActivity(
                                         Intent(Intent.ACTION_VIEW, Uri.parse(RecipeImport.normalize(url))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -548,7 +565,7 @@ fun RecipeDialog(id: String?, r: Recipe, onClose: () -> Unit) {
                                 } catch (e: Exception) {
                                     note = "No app on this tablet can open that link."
                                 }
-                            }) { Text("Open page", style = body(15.sp, 800, Mute)) }
+                            }
                         }
                     }
                     note?.let { msg ->
