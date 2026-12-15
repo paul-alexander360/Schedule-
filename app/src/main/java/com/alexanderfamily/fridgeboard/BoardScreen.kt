@@ -156,16 +156,23 @@ fun BoardScreen(mode: String, onMode: (String) -> Unit, cal: CalState) {
         val narrow = maxWidth - 48.dp < minGrid
         val stack = maxWidth < 600.dp
         val rows = days / 7
+        // Upright screens: one week always fills most of the screen. Two weeks and
+        // month scroll down to show the rest, and the two boxes sit below the days.
+        val tall = !short && maxHeight > maxWidth
+        val weekH = ((maxHeight - 150.dp) * 0.62f).coerceAtLeast(300.dp)
         val shortHeight = when {
+            tall && mode == "month" -> 24.dp + (weekH * 0.5f).coerceAtLeast(110.dp) * rows
+            tall -> weekH * rows + 8.dp * (rows - 1)
             mode == "month" -> 24.dp + 110.dp * rows
             rows > 1 -> 260.dp * rows + 8.dp * (rows - 1)
             else -> 340.dp
         }
+        val scroll = short || tall
 
         Column(
             Modifier
                 .fillMaxSize()
-                .then(if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 24.dp, vertical = 12.dp)
         ) {
             Text(title, style = body(if (stack) 22.sp else 28.sp, 900, look.ink))
@@ -190,7 +197,7 @@ fun BoardScreen(mode: String, onMode: (String) -> Unit, cal: CalState) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .then(if (short) Modifier.height(shortHeight) else Modifier.weight(1f))
+                    .then(if (scroll) Modifier.height(shortHeight) else Modifier.weight(1f))
                     .then(if (narrow) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
             ) {
                 Column(
