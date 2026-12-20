@@ -67,10 +67,10 @@ import java.util.Locale
 private val MODE_LABELS = listOf("week" to "Week", "next7" to "Next 7 days", "2wk" to "2 weeks", "month" to "Month")
 
 fun body(size: TextUnit, weight: Int, color: Color) =
-    TextStyle(fontFamily = Nunito, fontWeight = FontWeight(weight), fontSize = size, color = color)
+    TextStyle(fontFamily = BodyFont.value, fontWeight = FontWeight(weight), fontSize = size, color = color)
 
 fun chalk(size: TextUnit, color: Color) =
-    TextStyle(fontFamily = Kalam, fontWeight = FontWeight.Bold, fontSize = size, color = color, lineHeight = size * 1.1f)
+    TextStyle(fontFamily = TitleFont.value, fontWeight = FontWeight.Bold, fontSize = size, color = color, lineHeight = size * 1.1f)
 
 @Composable
 fun panelShape(r: Dp): Shape = RoundedCornerShape(if (LocalLook.current.rounded) r else 0.dp)
@@ -314,7 +314,7 @@ fun timeText(e: Ev): String {
 private fun EvChip(e: Ev, onTap: (Ev) -> Unit, detail: Int = 2) {
     val look = LocalLook.current
     val c = Color(e.color)
-    val paper = !look.shadow
+    val paper = look.solidChips
     val bg = if (paper) c else lerp(look.panel, c, 0.16f)
     val title = if (paper) Color.White else look.panelInk
     val sub = if (paper) Color.White.copy(alpha = 0.9f) else lerp(c, Color.White, 0.45f)
@@ -630,7 +630,7 @@ fun SmallButton(label: String, onClick: () -> Unit) {
             .clickable { onClick() }
             .padding(horizontal = 18.dp, vertical = 10.dp)
     ) {
-        Text(label, style = body(16.sp, 900, if (look.shadow) look.panel else Color.White))
+        Text(label, style = body(16.sp, 900, inkOn(look.accent)))
     }
 }
 

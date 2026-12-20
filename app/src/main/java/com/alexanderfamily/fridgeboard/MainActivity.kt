@@ -21,6 +21,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -78,6 +80,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         CrashReport.install(applicationContext)
         val store = Store(applicationContext)
+        applyFonts(store.look, store.appearance)
         readShare(intent)
         setContent { App(store, sharedLink) }
     }
@@ -108,7 +111,7 @@ object Idle {
     var last: Long = SystemClock.elapsedRealtime()
 }
 
-enum class Screen { Calendar, Meals, Shopping, Recipes, Photos, Settings }
+enum class Screen { Calendar, Meals, Shopping, Recipes, Photos, Looks, Settings }
 
 /** What the screens need to know about Google Calendar. */
 data class CalState(
@@ -221,9 +224,13 @@ fun App(store: Store, sharedLink: MutableState<String?> = mutableStateOf(null)) 
     var recipeFor by remember { mutableStateOf<String?>(null) }
 
     var lookKey by remember { mutableStateOf(store.look) }
+    var appearance by remember { mutableStateOf(store.appearance) }
     var mode by remember { mutableStateOf(store.calendarMode) }
     var screen by remember { mutableStateOf(Screen.Calendar) }
-    val look = lookFor(lookKey)
+    val look = boardLook(lookKey, appearance)
+    val textScale = if (lookKey == "custom") appearance.textScale else 1f
+    val density = LocalDensity.current
+    val scaled = remember(density, textScale) { Density(density.density, density.fontScale * textScale) }
 
     // A shared recipe link opens the Recipes page with that recipe.
     LaunchedEffect(sharedLink.value) { if (sharedLink.value != null) screen = Screen.Recipes }
@@ -233,7 +240,7 @@ fun App(store: Store, sharedLink: MutableState<String?> = mutableStateOf(null)) 
     var askClose by remember { mutableStateOf(false) }
     BackHandler(enabled = screen == Screen.Calendar) { askClose = true }
 
-    CompositionLocalProvider(LocalLook provides look, LocalTraffic provides traffic, LocalBlink provides blink, LocalMeals provides meals, LocalShow provides show) {
+    CompositionLocalProvider(LocalDensity provides scaled, LocalLook provides look, LocalTraffic provides traffic, LocalBlink provides blink, LocalMeals provides meals, LocalShow provides show) {
         Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -254,11 +261,22 @@ fun App(store: Store, sharedLink: MutableState<String?> = mutableStateOf(null)) 
                 Screen.Shopping -> ShoppingScreen(onRecipe = { recipeFor = it })
                 Screen.Recipes -> RecipesScreen()
                 Screen.Photos -> PhotosScreen()
-                Screen.Settings -> SettingsScreen(
+                Screen.Looks -> LooksScreen(
                     lookKey = lookKey,
-                    onLook = { lookKey = it; store.setLook(it) },
-                    cal = cal,
+                    onLook = {
+                        // A first Custom look starts from the look that was showing.
+                        if (it == "custom" && lookKey != "custom" && appearance == Appearance(base = appearance.base)) {
+                            appearance = Appearance(base = lookKey)
+                            store.setAppearance(appearance)
+                        }
+                        lookKey = it
+                        store.setLook(it)
+                        applyFonts(it, appearance)
+                    },
+                    a = appearance,
+                    onChange = { appearance = it; store.setAppearance(it); applyFonts(lookKey, it) },
                 )
+                Screen.Settings -> SettingsScreen(cal = cal)
             }
         }
         recipeFor?.let { name ->
@@ -344,13 +362,14 @@ private fun Header(onPick: (Screen) -> Unit, onSlideshow: () -> Unit) {
                 DropdownMenuItem(text = { MenuText("Recipes") }, onClick = { open = false; onPick(Screen.Recipes) })
                 DropdownMenuItem(text = { MenuText("Photos") }, onClick = { open = false; onPick(Screen.Photos) })
                 DropdownMenuItem(text = { MenuText("Slideshow") }, onClick = { open = false; onSlideshow() })
+                DropdownMenuItem(text = { MenuText("Looks") }, onClick = { open = false; onPick(Screen.Looks) })
                 DropdownMenuItem(text = { MenuText("Settings") }, onClick = { open = false; onPick(Screen.Settings) })
                 HorizontalDivider()
                 DropdownMenuItem(text = { MenuText("Close app") }, onClick = { open = false; closeApp(menuCtx) })
             }
         }
-        Text(time, style = TextStyle(fontFamily = Kalam, fontWeight = FontWeight.Bold, fontSize = if (small) 34.sp else 44.sp, color = look.ink))
-        Text(date, style = TextStyle(fontFamily = Kalam, fontWeight = FontWeight.Bold, fontSize = if (small) 20.sp else 28.sp, color = look.ink))
+        Text(time, style = TextStyle(fontFamily = TitleFont.value, fontWeight = FontWeight.Bold, fontSize = if (small) 34.sp else 44.sp, color = look.ink))
+        Text(date, style = TextStyle(fontFamily = TitleFont.value, fontWeight = FontWeight.Bold, fontSize = if (small) 20.sp else 28.sp, color = look.ink))
         Spacer(Modifier.width(1.dp))
     }
 }

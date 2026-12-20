@@ -39,10 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val LOOKS = listOf("chalk" to "Chalk Board", "paper" to "Paper")
-
 @Composable
-fun SettingsScreen(lookKey: String, onLook: (String) -> Unit, cal: CalState) {
+fun SettingsScreen(cal: CalState) {
     val look = LocalLook.current
     val ctx = LocalContext.current
     val calendars by produceState(emptyList<CalInfo>(), cal.version, cal.permission) {
@@ -56,22 +54,6 @@ fun SettingsScreen(lookKey: String, onLook: (String) -> Unit, cal: CalState) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Settings", style = body(28.sp, 900, look.ink))
-
-        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().panel().padding(16.dp)) {
-            Text("Look", style = body(15.sp, 800, look.panelMute))
-            Spacer(Modifier.height(8.dp))
-            NavBar(
-                items = LOOKS.map { it.second },
-                selected = LOOKS.indexOfFirst { it.first == lookKey },
-                thickBefore = -1,
-                onClick = { onLook(LOOKS[it].first) },
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Chalk Board: tan with dark chalkboard days. Paper: light cream with thin-lined day boxes.",
-                style = body(15.sp, 700, look.panelMute),
-            )
-        }
 
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().panel().padding(16.dp)) {
             Text("Google accounts on this device", style = body(15.sp, 800, look.panelMute))
@@ -252,7 +234,7 @@ private fun RenameRow(c: CalInfo, current: String, onSave: (String) -> Unit, onC
 }
 
 @Composable
-private fun GhostButton(label: String, onClick: () -> Unit) {
+internal fun GhostButton(label: String, onClick: () -> Unit) {
     val look = LocalLook.current
     Box(
         Modifier
