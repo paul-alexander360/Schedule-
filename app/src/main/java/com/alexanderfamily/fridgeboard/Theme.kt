@@ -79,6 +79,9 @@ fun lookFor(key: String): Look = if (key == "paper") PaperLook else ChalkLook
 
 val LocalLook = staticCompositionLocalOf { ChalkLook }
 
+/** The board's text size (1 = normal), already applied to the screen's density. */
+val LocalTextScale = staticCompositionLocalOf { 1f }
+
 /** Handwritten chalk font for titles and event names. */
 val Kalam = FontFamily(Font(R.font.kalam_bold, FontWeight.Bold))
 
@@ -161,30 +164,43 @@ fun Look.customized(a: Appearance): Look {
     return l
 }
 
-/** Fonts in use: the custom look's picks, or the built-in looks' own. */
-fun applyFonts(lookKey: String, a: Appearance) {
-    val custom = lookKey == "custom"
-    TitleFont.value = if (!custom) Kalam else when (a.font) {
-        "clean" -> Nunito
-        "serif" -> FontFamily.Serif
-        "plain" -> FontFamily.SansSerif
-        else -> Kalam
-    }
-    BodyFont.value = if (!custom) Nunito else when (a.bodyFont) {
-        "serif" -> FontFamily.Serif
-        "plain" -> FontFamily.SansSerif
-        else -> Nunito
-    }
+fun titleFontOf(a: Appearance?): FontFamily = when (a?.font) {
+    "clean" -> Nunito
+    "serif" -> FontFamily.Serif
+    "plain" -> FontFamily.SansSerif
+    else -> Kalam
 }
 
-/** The whole board's look for the saved choice. */
-fun boardLook(lookKey: String, a: Appearance): Look =
-    if (lookKey == "custom") lookFor(a.base).customized(a) else lookFor(lookKey)
+fun bodyFontOf(a: Appearance?): FontFamily = when (a?.bodyFont) {
+    "serif" -> FontFamily.Serif
+    "plain" -> FontFamily.SansSerif
+    else -> Nunito
+}
+
+/** Fonts in use on the board: a custom look's picks (null means a built-in look). */
+fun applyFonts(a: Appearance?) {
+    TitleFont.value = titleFontOf(a)
+    BodyFont.value = bodyFontOf(a)
+}
+
+/** A custom look's whole set of colours, or the built-in look (null). */
+fun boardLook(lookKey: String, a: Appearance?): Look =
+    if (a == null) lookFor(lookKey) else lookFor(a.base).customized(a)
+
+/** A look saved with a name in Looks. Picked as "saved:<id>". */
+data class SavedLook(val id: String, val name: String, val a: Appearance)
+
+/** The custom choices behind a look key: null for Chalk Board and Paper. */
+fun appearanceFor(lookKey: String, custom: Appearance, saved: List<SavedLook>): Appearance? = when {
+    lookKey == "custom" -> custom
+    lookKey.startsWith("saved:") -> saved.firstOrNull { "saved:" + it.id == lookKey }?.a
+    else -> null
+}
 
 /** Readable text colour on top of [c]. */
 fun inkOn(c: Color): Color = if (c.dark()) Color.White else Color(0xFF2A2622)
 
-/** Colour choices offered in Settings → Appearance. */
+/** Colour choices offered in Looks → custom look. */
 val PageSwatches = listOf(
     0xFFD6BF98, 0xFFFAF6EC, 0xFFC9D6C3, 0xFFCFE0EC, 0xFFEED6D3, 0xFFDAD3EA, 0xFF3A4552, 0xFF22262B,
 )

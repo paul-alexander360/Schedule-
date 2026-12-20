@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         CrashReport.install(applicationContext)
         val store = Store(applicationContext)
-        applyFonts(store.look, store.appearance)
+        applyFonts(appearanceFor(store.look, store.appearance, store.savedLooks))
         readShare(intent)
         setContent { App(store, sharedLink) }
     }
@@ -225,10 +225,12 @@ fun App(store: Store, sharedLink: MutableState<String?> = mutableStateOf(null)) 
 
     var lookKey by remember { mutableStateOf(store.look) }
     var appearance by remember { mutableStateOf(store.appearance) }
+    var savedLooks by remember { mutableStateOf(store.savedLooks) }
     var mode by remember { mutableStateOf(store.calendarMode) }
     var screen by remember { mutableStateOf(Screen.Calendar) }
-    val look = boardLook(lookKey, appearance)
-    val textScale = if (lookKey == "custom") appearance.textScale else 1f
+    val active = appearanceFor(lookKey, appearance, savedLooks)
+    val look = boardLook(lookKey, active)
+    val textScale = active?.textScale ?: 1f
     val density = LocalDensity.current
     val scaled = remember(density, textScale) { Density(density.density, density.fontScale * textScale) }
 
@@ -240,7 +242,7 @@ fun App(store: Store, sharedLink: MutableState<String?> = mutableStateOf(null)) 
     var askClose by remember { mutableStateOf(false) }
     BackHandler(enabled = screen == Screen.Calendar) { askClose = true }
 
-    CompositionLocalProvider(LocalDensity provides scaled, LocalLook provides look, LocalTraffic provides traffic, LocalBlink provides blink, LocalMeals provides meals, LocalShow provides show) {
+    CompositionLocalProvider(LocalDensity provides scaled, LocalTextScale provides textScale, LocalLook provides look, LocalTraffic provides traffic, LocalBlink provides blink, LocalMeals provides meals, LocalShow provides show) {
         Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -263,18 +265,15 @@ fun App(store: Store, sharedLink: MutableState<String?> = mutableStateOf(null)) 
                 Screen.Photos -> PhotosScreen()
                 Screen.Looks -> LooksScreen(
                     lookKey = lookKey,
-                    onLook = {
-                        // A first Custom look starts from the look that was showing.
-                        if (it == "custom" && lookKey != "custom" && appearance == Appearance(base = appearance.base)) {
-                            appearance = Appearance(base = lookKey)
-                            store.setAppearance(appearance)
-                        }
-                        lookKey = it
-                        store.setLook(it)
-                        applyFonts(it, appearance)
+                    custom = appearance,
+                    saved = savedLooks,
+                    onUpdate = { key, custom, saved ->
+                        lookKey = key
+                        appearance = custom
+                        savedLooks = saved
+                        store.setLooks(key, custom, saved)
+                        applyFonts(appearanceFor(key, custom, saved))
                     },
-                    a = appearance,
-                    onChange = { appearance = it; store.setAppearance(it); applyFonts(lookKey, it) },
                 )
                 Screen.Settings -> SettingsScreen(cal = cal)
             }
