@@ -85,9 +85,6 @@ val Kalam = FontFamily(Font(R.font.kalam_bold, FontWeight.Bold))
 /** The font for titles and event names: Kalam, or Nunito when the Clean font is picked. */
 val TitleFont = mutableStateOf<FontFamily>(Kalam)
 
-/** The font for everything else. */
-val BodyFont = mutableStateOf<FontFamily>(Nunito)
-
 /** Nunito body font (one variable font file, all weights). */
 @OptIn(ExperimentalTextApi::class)
 private fun nunito(w: Int) = Font(
@@ -97,6 +94,9 @@ private fun nunito(w: Int) = Font(
 )
 
 val Nunito = FontFamily(nunito(500), nunito(700), nunito(800), nunito(900))
+
+/** The font for everything else. */
+val BodyFont = mutableStateOf<FontFamily>(Nunito)
 
 /** Magnet colours used for people and calendars. */
 val MagnetColors = listOf(
