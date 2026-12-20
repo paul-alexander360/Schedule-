@@ -83,7 +83,10 @@ val LocalLook = staticCompositionLocalOf { ChalkLook }
 val Kalam = FontFamily(Font(R.font.kalam_bold, FontWeight.Bold))
 
 /** The font for titles and event names: Kalam, or Nunito when the Clean font is picked. */
-val TitleFont = mutableStateOf(Kalam)
+val TitleFont = mutableStateOf<FontFamily>(Kalam)
+
+/** The font for everything else. */
+val BodyFont = mutableStateOf<FontFamily>(Nunito)
 
 /** Nunito body font (one variable font file, all weights). */
 @OptIn(ExperimentalTextApi::class)
@@ -112,10 +115,11 @@ data class Appearance(
     val rounded: Boolean? = null,
     val shadow: Boolean? = null,
     val solidChips: Boolean? = null,
-    val font: String = "chalk",   // chalk (handwritten) or clean
+    val base: String = "chalk",   // the look the custom one starts from
+    val font: String = "chalk",   // titles: chalk, clean, serif or plain
+    val bodyFont: String = "rounded", // everything else: rounded, serif or plain
     val textScale: Float = 1f,
 ) {
-    val isDefault get() = this == Appearance()
 }
 
 private fun Color.dark() = luminance() < 0.4f
@@ -157,7 +161,25 @@ fun Look.customized(a: Appearance): Look {
     return l
 }
 
-fun titleFontFor(a: Appearance): FontFamily = if (a.font == "clean") Nunito else Kalam
+/** Fonts in use: the custom look's picks, or the built-in looks' own. */
+fun applyFonts(lookKey: String, a: Appearance) {
+    val custom = lookKey == "custom"
+    TitleFont.value = if (!custom) Kalam else when (a.font) {
+        "clean" -> Nunito
+        "serif" -> FontFamily.Serif
+        "plain" -> FontFamily.SansSerif
+        else -> Kalam
+    }
+    BodyFont.value = if (!custom) Nunito else when (a.bodyFont) {
+        "serif" -> FontFamily.Serif
+        "plain" -> FontFamily.SansSerif
+        else -> Nunito
+    }
+}
+
+/** The whole board's look for the saved choice. */
+fun boardLook(lookKey: String, a: Appearance): Look =
+    if (lookKey == "custom") lookFor(a.base).customized(a) else lookFor(lookKey)
 
 /** Readable text colour on top of [c]. */
 fun inkOn(c: Color): Color = if (c.dark()) Color.White else Color(0xFF2A2622)

@@ -67,7 +67,7 @@ import java.util.Locale
 private val MODE_LABELS = listOf("week" to "Week", "next7" to "Next 7 days", "2wk" to "2 weeks", "month" to "Month")
 
 fun body(size: TextUnit, weight: Int, color: Color) =
-    TextStyle(fontFamily = Nunito, fontWeight = FontWeight(weight), fontSize = size, color = color)
+    TextStyle(fontFamily = BodyFont.value, fontWeight = FontWeight(weight), fontSize = size, color = color)
 
 fun chalk(size: TextUnit, color: Color) =
     TextStyle(fontFamily = TitleFont.value, fontWeight = FontWeight.Bold, fontSize = size, color = color, lineHeight = size * 1.1f)

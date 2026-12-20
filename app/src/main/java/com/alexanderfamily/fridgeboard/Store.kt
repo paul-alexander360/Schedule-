@@ -37,7 +37,7 @@ class Store(context: Context) {
         if (!file.exists()) return
         try {
             val o = JSONObject(file.readText())
-            look = o.optString("look", "chalk").takeIf { it == "chalk" || it == "paper" } ?: "chalk"
+            look = o.optString("look", "chalk").takeIf { it == "chalk" || it == "paper" || it == "custom" } ?: "chalk"
             calendarMode = o.optString("mode", "week").takeIf { it in MODES } ?: "week"
             o.optJSONObject("drive")?.let { d ->
                 drivePrefs = DrivePrefs(
@@ -63,7 +63,9 @@ class Store(context: Context) {
                     rounded = flag("rounded"),
                     shadow = flag("shadow"),
                     solidChips = flag("solidChips"),
-                    font = d.optString("font", "chalk").takeIf { it == "chalk" || it == "clean" } ?: "chalk",
+                    base = d.optString("base", "chalk").takeIf { it == "chalk" || it == "paper" } ?: "chalk",
+                    font = d.optString("font", "chalk").takeIf { it in listOf("chalk", "clean", "serif", "plain") } ?: "chalk",
+                    bodyFont = d.optString("bodyFont", "rounded").takeIf { it in listOf("rounded", "serif", "plain") } ?: "rounded",
                     textScale = d.optDouble("textScale", 1.0).toFloat().coerceIn(0.8f, 1.5f),
                 )
             }
@@ -144,7 +146,9 @@ class Store(context: Context) {
                     appearance.rounded?.let { a.put("rounded", it) }
                     appearance.shadow?.let { a.put("shadow", it) }
                     appearance.solidChips?.let { a.put("solidChips", it) }
+                    a.put("base", appearance.base)
                     a.put("font", appearance.font)
+                    a.put("bodyFont", appearance.bodyFont)
                     a.put("textScale", appearance.textScale.toDouble())
                 },
             )
