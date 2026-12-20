@@ -139,6 +139,8 @@ private object BrowserRead {
             web.settings.domStorageEnabled = true
             web.settings.loadsImagesAutomatically = false
             web.settings.blockNetworkImage = true
+            // Look like regular Chrome: some sites turn away in-app browsers marked "wv".
+            web.settings.userAgentString = android.webkit.WebSettings.getDefaultUserAgent(ctx).replace("; wv", "")
             // Lay it out like a tablet screen so pages render their normal layout.
             web.measure(View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY))
             web.layout(0, 0, 1200, 2000)
