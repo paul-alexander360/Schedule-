@@ -21,6 +21,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -78,6 +80,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         CrashReport.install(applicationContext)
         val store = Store(applicationContext)
+        TitleFont.value = titleFontFor(store.appearance)
         readShare(intent)
         setContent { App(store, sharedLink) }
     }
@@ -221,9 +224,12 @@ fun App(store: Store, sharedLink: MutableState<String?> = mutableStateOf(null)) 
     var recipeFor by remember { mutableStateOf<String?>(null) }
 
     var lookKey by remember { mutableStateOf(store.look) }
+    var appearance by remember { mutableStateOf(store.appearance) }
     var mode by remember { mutableStateOf(store.calendarMode) }
     var screen by remember { mutableStateOf(Screen.Calendar) }
-    val look = lookFor(lookKey)
+    val look = lookFor(lookKey).customized(appearance)
+    val density = LocalDensity.current
+    val scaled = remember(density, appearance.textScale) { Density(density.density, density.fontScale * appearance.textScale) }
 
     // A shared recipe link opens the Recipes page with that recipe.
     LaunchedEffect(sharedLink.value) { if (sharedLink.value != null) screen = Screen.Recipes }
@@ -233,7 +239,7 @@ fun App(store: Store, sharedLink: MutableState<String?> = mutableStateOf(null)) 
     var askClose by remember { mutableStateOf(false) }
     BackHandler(enabled = screen == Screen.Calendar) { askClose = true }
 
-    CompositionLocalProvider(LocalLook provides look, LocalTraffic provides traffic, LocalBlink provides blink, LocalMeals provides meals, LocalShow provides show) {
+    CompositionLocalProvider(LocalDensity provides scaled, LocalLook provides look, LocalTraffic provides traffic, LocalBlink provides blink, LocalMeals provides meals, LocalShow provides show) {
         Box(Modifier.fillMaxSize()) {
         Column(
             Modifier
@@ -257,6 +263,8 @@ fun App(store: Store, sharedLink: MutableState<String?> = mutableStateOf(null)) 
                 Screen.Settings -> SettingsScreen(
                     lookKey = lookKey,
                     onLook = { lookKey = it; store.setLook(it) },
+                    appearance = appearance,
+                    onAppearance = { appearance = it; store.setAppearance(it); TitleFont.value = titleFontFor(it) },
                     cal = cal,
                 )
             }
@@ -349,8 +357,8 @@ private fun Header(onPick: (Screen) -> Unit, onSlideshow: () -> Unit) {
                 DropdownMenuItem(text = { MenuText("Close app") }, onClick = { open = false; closeApp(menuCtx) })
             }
         }
-        Text(time, style = TextStyle(fontFamily = Kalam, fontWeight = FontWeight.Bold, fontSize = if (small) 34.sp else 44.sp, color = look.ink))
-        Text(date, style = TextStyle(fontFamily = Kalam, fontWeight = FontWeight.Bold, fontSize = if (small) 20.sp else 28.sp, color = look.ink))
+        Text(time, style = TextStyle(fontFamily = TitleFont.value, fontWeight = FontWeight.Bold, fontSize = if (small) 34.sp else 44.sp, color = look.ink))
+        Text(date, style = TextStyle(fontFamily = TitleFont.value, fontWeight = FontWeight.Bold, fontSize = if (small) 20.sp else 28.sp, color = look.ink))
         Spacer(Modifier.width(1.dp))
     }
 }

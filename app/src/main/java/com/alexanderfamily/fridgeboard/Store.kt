@@ -26,6 +26,8 @@ class Store(context: Context) {
         private set
     var showPrefs: ShowPrefs = ShowPrefs()
         private set
+    var appearance: Appearance = Appearance()
+        private set
 
     init {
         load()
@@ -49,6 +51,20 @@ class Store(context: Context) {
                 showPrefs = ShowPrefs(
                     idle = d.optInt("idle", 10).coerceIn(0, 120),
                     secs = d.optInt("secs", 12).coerceIn(3, 300),
+                )
+            }
+            o.optJSONObject("appearance")?.let { d ->
+                fun color(k: String) = if (d.has(k)) d.optLong(k).takeIf { it != 0L } else null
+                fun flag(k: String) = if (d.has(k)) d.optBoolean(k) else null
+                appearance = Appearance(
+                    page = color("page"),
+                    panel = color("panel"),
+                    accent = color("accent"),
+                    rounded = flag("rounded"),
+                    shadow = flag("shadow"),
+                    solidChips = flag("solidChips"),
+                    font = d.optString("font", "chalk").takeIf { it == "chalk" || it == "clean" } ?: "chalk",
+                    textScale = d.optDouble("textScale", 1.0).toFloat().coerceIn(0.8f, 1.5f),
                 )
             }
             val c = o.optJSONObject("cal")
@@ -95,6 +111,11 @@ class Store(context: Context) {
         save()
     }
 
+    fun setAppearance(v: Appearance) {
+        appearance = v
+        save()
+    }
+
     fun setCalPrefs(v: CalPrefs) {
         calPrefs = v
         save()
@@ -114,6 +135,19 @@ class Store(context: Context) {
                     .put("testDay", drivePrefs.testDay),
             )
             .put("show", JSONObject().put("idle", showPrefs.idle).put("secs", showPrefs.secs))
+            .put(
+                "appearance",
+                JSONObject().also { a ->
+                    appearance.page?.let { a.put("page", it) }
+                    appearance.panel?.let { a.put("panel", it) }
+                    appearance.accent?.let { a.put("accent", it) }
+                    appearance.rounded?.let { a.put("rounded", it) }
+                    appearance.shadow?.let { a.put("shadow", it) }
+                    appearance.solidChips?.let { a.put("solidChips", it) }
+                    a.put("font", appearance.font)
+                    a.put("textScale", appearance.textScale.toDouble())
+                },
+            )
             .put(
                 "cal",
                 JSONObject()

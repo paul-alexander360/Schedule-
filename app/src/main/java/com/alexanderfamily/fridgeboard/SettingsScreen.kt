@@ -2,6 +2,10 @@ package com.alexanderfamily.fridgeboard
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
 import java.time.LocalDate
@@ -21,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -42,7 +47,13 @@ import androidx.compose.ui.unit.sp
 private val LOOKS = listOf("chalk" to "Chalk Board", "paper" to "Paper")
 
 @Composable
-fun SettingsScreen(lookKey: String, onLook: (String) -> Unit, cal: CalState) {
+fun SettingsScreen(
+    lookKey: String,
+    onLook: (String) -> Unit,
+    appearance: Appearance,
+    onAppearance: (Appearance) -> Unit,
+    cal: CalState,
+) {
     val look = LocalLook.current
     val ctx = LocalContext.current
     val calendars by produceState(emptyList<CalInfo>(), cal.version, cal.permission) {
@@ -57,21 +68,7 @@ fun SettingsScreen(lookKey: String, onLook: (String) -> Unit, cal: CalState) {
     ) {
         Text("Settings", style = body(28.sp, 900, look.ink))
 
-        Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().panel().padding(16.dp)) {
-            Text("Look", style = body(15.sp, 800, look.panelMute))
-            Spacer(Modifier.height(8.dp))
-            NavBar(
-                items = LOOKS.map { it.second },
-                selected = LOOKS.indexOfFirst { it.first == lookKey },
-                thickBefore = -1,
-                onClick = { onLook(LOOKS[it].first) },
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Chalk Board: tan with dark chalkboard days. Paper: light cream with thin-lined day boxes.",
-                style = body(15.sp, 700, look.panelMute),
-            )
-        }
+        AppearanceCard(lookKey, onLook, appearance, onAppearance)
 
         Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().panel().padding(16.dp)) {
             Text("Google accounts on this device", style = body(15.sp, 800, look.panelMute))
@@ -269,6 +266,181 @@ private fun GhostButton(label: String, onClick: () -> Unit) {
 private fun TextLink(label: String, color: Color, onClick: () -> Unit) {
     Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable { onClick() }.padding(horizontal = 10.dp, vertical = 10.dp)) {
         Text(label, style = body(15.sp, 800, color))
+    }
+}
+
+private val SIZES = listOf(0.9f to "Small", 1f to "Normal", 1.12f to "Large", 1.25f to "Extra large")
+
+/** Starting look, then colours, corners, shadows, appointment style, font and text size. */
+@Composable
+private fun AppearanceCard(lookKey: String, onLook: (String) -> Unit, a: Appearance, onChange: (Appearance) -> Unit) {
+    val look = LocalLook.current
+    val base = lookFor(lookKey)
+    Column(
+        Modifier.widthIn(max = 640.dp).fillMaxWidth().panel().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Appearance", style = body(20.sp, 900, look.panelInk))
+        Text(
+            "Changes show right away on every screen. Pick a starting look, then change any part of it.",
+            style = body(14.sp, 700, look.panelMute),
+        )
+
+        Label("Starting look")
+        NavBar(
+            items = LOOKS.map { it.second },
+            selected = LOOKS.indexOfFirst { it.first == lookKey },
+            thickBefore = -1,
+            onClick = { onLook(LOOKS[it].first) },
+        )
+        Text(
+            "Chalk Board: tan with dark chalkboard days. Paper: light cream with thin-lined day boxes.",
+            style = body(14.sp, 700, look.panelMute),
+        )
+
+        Label("Background")
+        Swatches(PageSwatches, a.page, base.page) { onChange(a.copy(page = it)) }
+        Label("Day boxes and cards")
+        Swatches(PanelSwatches, a.panel, base.panel) { onChange(a.copy(panel = it)) }
+        Label("Highlight (today and buttons)")
+        Swatches(AccentSwatches, a.accent, base.accent) { onChange(a.copy(accent = it)) }
+
+        Label("Appointments")
+        Choice(
+            listOf("Tinted", "Solid colour"),
+            if (look.solidChips) 1 else 0,
+        ) { onChange(a.copy(solidChips = (it == 1).takeIf { v -> v != base.solidChips })) }
+
+        Label("Corners")
+        Choice(listOf("Rounded", "Square"), if (look.rounded) 0 else 1) {
+            onChange(a.copy(rounded = (it == 0).takeIf { v -> v != base.rounded }))
+        }
+
+        Label("Shadows")
+        Choice(listOf("Soft shadow", "Thin line"), if (look.shadow) 0 else 1) {
+            onChange(a.copy(shadow = (it == 0).takeIf { v -> v != base.shadow }))
+        }
+
+        Label("Titles and appointment names")
+        Choice(listOf("Handwritten", "Clean"), if (a.font == "clean") 1 else 0) {
+            onChange(a.copy(font = if (it == 1) "clean" else "chalk"))
+        }
+
+        Label("Text size")
+        Choice(SIZES.map { it.second }, SIZES.indexOfFirst { it.first == a.textScale }.coerceAtLeast(0)) {
+            onChange(a.copy(textScale = SIZES[it].first))
+        }
+
+        Spacer(Modifier.height(4.dp))
+        Preview()
+
+        if (!a.isDefault) {
+            Spacer(Modifier.height(4.dp))
+            GhostButton("Reset to the ${LOOKS.first { it.first == lookKey }.second} look") { onChange(Appearance()) }
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Spacer(Modifier.height(6.dp))
+    Text(text, style = body(15.sp, 800, LocalLook.current.panelMute))
+}
+
+@Composable
+private fun Choice(items: List<String>, selected: Int, onClick: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        NavBar(items = items, selected = selected, thickBefore = -1, onClick = onClick)
+    }
+}
+
+/** "Look's own" plus a row of colour dots. The picked one has a ring. */
+@Composable
+private fun Swatches(colors: List<Long>, picked: Long?, own: Color, onPick: (Long?) -> Unit) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Dot(own, picked == null, "Look’s own") { onPick(null) }
+        for (c in colors) Dot(Color(c), picked == c, null) { onPick(c) }
+    }
+}
+
+@Composable
+private fun Dot(c: Color, on: Boolean, label: String?, onClick: () -> Unit) {
+    val look = LocalLook.current
+    val ring = if (on) look.panelInk else Color.Transparent
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .border(3.dp, ring, RoundedCornerShape(50))
+            .clickable { onClick() }
+            .padding(5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .then(if (label == null) Modifier.size(34.dp) else Modifier.height(34.dp))
+                .clip(RoundedCornerShape(50))
+                .background(c)
+                .border(1.dp, look.panelMute.copy(alpha = 0.5f), RoundedCornerShape(50))
+                .then(if (label != null) Modifier.padding(horizontal = 12.dp) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (label != null) Text(label, style = body(13.sp, 800, inkOn(c)))
+            else if (on) Text("✓", style = body(16.sp, 900, inkOn(c)))
+        }
+    }
+}
+
+/** A small sample day so the choices can be seen together. */
+@Composable
+private fun Preview() {
+    val look = LocalLook.current
+    Text("Preview", style = body(15.sp, 800, look.panelMute))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(panelShape(14.dp))
+            .background(look.page)
+            .padding(14.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SampleDay("Mon", 14, today = true, modifier = Modifier.weight(1f))
+            SampleDay("Tue", 15, today = false, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun SampleDay(name: String, day: Int, today: Boolean, modifier: Modifier) {
+    val look = LocalLook.current
+    Column(modifier.panel(16.dp, highlight = today).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(name, style = body(13.sp, 800, if (today) look.accent else look.panelMute))
+        Text("$day", style = chalk(24.sp, if (today) look.accent else look.panelInk))
+        SampleChip(if (today) "Soccer practice" else "Dentist", if (today) "4:00 PM" else "9:30 AM", MagnetColors[if (today) 0 else 3])
+    }
+}
+
+@Composable
+private fun SampleChip(title: String, time: String, c: Color) {
+    val look = LocalLook.current
+    val solid = look.solidChips
+    val bg = if (solid) c else lerp(look.panel, c, 0.16f)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min)
+            .clip(panelShape(11.dp))
+            .background(bg)
+            .padding(start = 4.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+    ) {
+        if (!solid) Box(Modifier.width(5.dp).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(c))
+        Column(Modifier.padding(start = if (solid) 4.dp else 6.dp)) {
+            Text(title, style = chalk(15.sp, if (solid) Color.White else look.panelInk), maxLines = 1)
+            Text(time, style = body(12.sp, 700, if (solid) Color.White.copy(alpha = 0.9f) else lerp(c, Color.White, 0.45f)))
+        }
     }
 }
 
