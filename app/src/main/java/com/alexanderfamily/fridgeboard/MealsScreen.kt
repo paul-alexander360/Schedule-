@@ -489,6 +489,7 @@ fun RecipeDialog(id: String?, r: Recipe, autoFetch: Boolean = false, onClose: ()
     var loading by remember(id) { mutableStateOf(false) }
     var note by remember(id) { mutableStateOf<String?>(null) }
     var undo by remember(id) { mutableStateOf<String?>(null) } // ingredients before an import replaced them
+    var pageName by remember(id) { mutableStateOf<String?>(null) } // the page's own name, when it differs from ours
 
     fun save() {
         val nm = name.trim()
@@ -524,6 +525,8 @@ fun RecipeDialog(id: String?, r: Recipe, autoFetch: Boolean = false, onClose: ()
                 ing = w.ingredients.joinToString("\n")
                 undo = if (old.isNotBlank() && old.trim() != ing.trim()) old else null
                 if (name.isBlank() && w.name.isNotBlank()) name = w.name
+                // The page calls it something else: offer its name, but keep ours unless asked.
+                pageName = w.name.takeIf { it.isNotBlank() && MealData.rnorm(it) != MealData.rnorm(name) }
                 val n = w.ingredients.size
                 note = "Got $n ingredient${if (n == 1) "" else "s"} from the page." + if (undo != null) " The old list was replaced." else ""
             } catch (e: RecipeImport.Problem) {
@@ -568,6 +571,17 @@ fun RecipeDialog(id: String?, r: Recipe, autoFetch: Boolean = false, onClose: ()
                         label = { Text("Name") }, textStyle = body(18.sp, 800, Ink), colors = dialogFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    pageName?.let { pn ->
+                        Surface(shape = RoundedCornerShape(12.dp), color = Blue.copy(alpha = 0.10f), modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("The page calls it “$pn”. Change the name to that?", style = body(15.sp, 800, Ink))
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    BoxButton("Use page name", filled = true) { name = pn; pageName = null }
+                                    BoxButton("Keep mine") { pageName = null }
+                                }
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = url, onValueChange = { url = it }, singleLine = true,
                         label = { Text("Recipe web page (link)") },
