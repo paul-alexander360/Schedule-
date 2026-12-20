@@ -48,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,7 +78,22 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         CrashReport.install(applicationContext)
         val store = Store(applicationContext)
-        setContent { App(store) }
+        readShare(intent)
+        setContent { App(store, sharedLink) }
+    }
+
+    /** A recipe link shared to the board from Chrome or another app. */
+    private val sharedLink = mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readShare(intent)
+    }
+
+    private fun readShare(i: Intent?) {
+        if (i?.action != Intent.ACTION_SEND) return
+        RecipeImport.findLink(i.getStringExtra(Intent.EXTRA_TEXT))?.let { sharedLink.value = it }
     }
 
     // Every tap counts as "someone is using the board", for the slideshow timer.
@@ -106,7 +122,7 @@ data class CalState(
 )
 
 @Composable
-fun App(store: Store) {
+fun App(store: Store, sharedLink: MutableState<String?> = mutableStateOf(null)) {
     val ctx = LocalContext.current
     var calPerm by remember { mutableStateOf(CalendarRepo.hasPermission(ctx)) }
     var denied by remember { mutableStateOf(false) }
@@ -209,6 +225,9 @@ fun App(store: Store) {
     var screen by remember { mutableStateOf(Screen.Calendar) }
     val look = lookFor(lookKey)
 
+    // A shared recipe link opens the Recipes page with that recipe.
+    LaunchedEffect(sharedLink.value) { if (sharedLink.value != null) screen = Screen.Recipes }
+
     BackHandler(enabled = screen != Screen.Calendar) { screen = Screen.Calendar }
     // On the calendar, Back asks before closing the board.
     var askClose by remember { mutableStateOf(false) }
@@ -246,6 +265,11 @@ fun App(store: Store) {
             val found = mealData.recipeBy(name)
             if (found != null) RecipeDialog(found.first, found.second) { recipeFor = null }
             else RecipeDialog(null, Recipe(name = name)) { recipeFor = null }
+        }
+        sharedLink.value?.let { link ->
+            val same = mealData.recipes.entries.firstOrNull { it.value.url.isNotBlank() && RecipeImport.normalize(it.value.url) == RecipeImport.normalize(link) }
+            if (same != null) RecipeDialog(same.key, same.value) { sharedLink.value = null }
+            else RecipeDialog(null, Recipe(name = "", url = link), autoFetch = true) { sharedLink.value = null }
         }
         if (askClose) {
             AlertDialog(

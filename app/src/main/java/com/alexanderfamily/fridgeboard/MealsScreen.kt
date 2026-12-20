@@ -479,7 +479,7 @@ private fun BoxButton(label: String, filled: Boolean = false, enabled: Boolean =
  * The buttons sit at the top so the keyboard never covers them.
  */
 @Composable
-fun RecipeDialog(id: String?, r: Recipe, onClose: () -> Unit) {
+fun RecipeDialog(id: String?, r: Recipe, autoFetch: Boolean = false, onClose: () -> Unit) {
     val ms = LocalMeals.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -519,7 +519,7 @@ fun RecipeDialog(id: String?, r: Recipe, onClose: () -> Unit) {
         note = null
         scope.launch {
             try {
-                val w = withContext(Dispatchers.IO) { RecipeImport.fetch(url) }
+                val w = RecipeImport.fetch(ctx, url) { note = it }
                 val old = ing
                 ing = w.ingredients.joinToString("\n")
                 undo = if (old.isNotBlank() && old.trim() != ing.trim()) old else null
@@ -536,6 +536,9 @@ fun RecipeDialog(id: String?, r: Recipe, onClose: () -> Unit) {
             }
         }
     }
+
+    // A link shared from Chrome opens a new recipe and reads the page right away.
+    LaunchedEffect(id, autoFetch) { if (autoFetch && url.isNotBlank()) fetchFromPage() }
 
     Dialog(
         onDismissRequest = {},
