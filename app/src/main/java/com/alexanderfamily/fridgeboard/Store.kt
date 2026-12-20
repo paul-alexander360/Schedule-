@@ -28,6 +28,8 @@ class Store(context: Context) {
         private set
     var appearance: Appearance = Appearance()
         private set
+    var savedLooks: List<SavedLook> = emptyList()
+        private set
 
     init {
         load()
@@ -37,7 +39,7 @@ class Store(context: Context) {
         if (!file.exists()) return
         try {
             val o = JSONObject(file.readText())
-            look = o.optString("look", "chalk").takeIf { it == "chalk" || it == "paper" || it == "custom" } ?: "chalk"
+            look = o.optString("look", "chalk").takeIf { it == "chalk" || it == "paper" || it == "custom" || it.startsWith("saved:") } ?: "chalk"
             calendarMode = o.optString("mode", "week").takeIf { it in MODES } ?: "week"
             o.optJSONObject("drive")?.let { d ->
                 drivePrefs = DrivePrefs(
@@ -53,22 +55,15 @@ class Store(context: Context) {
                     secs = d.optInt("secs", 12).coerceIn(3, 300),
                 )
             }
-            o.optJSONObject("appearance")?.let { d ->
-                fun color(k: String) = if (d.has(k)) d.optLong(k).takeIf { it != 0L } else null
-                fun flag(k: String) = if (d.has(k)) d.optBoolean(k) else null
-                appearance = Appearance(
-                    page = color("page"),
-                    panel = color("panel"),
-                    accent = color("accent"),
-                    rounded = flag("rounded"),
-                    shadow = flag("shadow"),
-                    solidChips = flag("solidChips"),
-                    base = d.optString("base", "chalk").takeIf { it == "chalk" || it == "paper" } ?: "chalk",
-                    font = d.optString("font", "chalk").takeIf { it in listOf("chalk", "clean", "serif", "plain") } ?: "chalk",
-                    bodyFont = d.optString("bodyFont", "rounded").takeIf { it in listOf("rounded", "serif", "plain") } ?: "rounded",
-                    textScale = d.optDouble("textScale", 1.0).toFloat().coerceIn(0.8f, 1.5f),
-                )
+            o.optJSONObject("appearance")?.let { appearance = readAppearance(it) }
+            o.optJSONArray("savedLooks")?.let { arr ->
+                savedLooks = (0 until arr.length()).mapNotNull { i ->
+                    val d = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val id = d.optString("id").ifBlank { return@mapNotNull null }
+                    SavedLook(id, d.optString("name", "My look"), readAppearance(d.optJSONObject("look") ?: JSONObject()))
+                }
             }
+            if (look.startsWith("saved:") && savedLooks.none { "saved:" + it.id == look }) look = "chalk"
             val c = o.optJSONObject("cal")
             fun longs(a: JSONArray?) = if (a == null) emptySet() else (0 until a.length()).map { a.optLong(it) }.toSet()
             fun strs(a: JSONArray?) = if (a == null) emptySet() else (0 until a.length()).map { a.optString(it) }.toSet()
@@ -113,8 +108,11 @@ class Store(context: Context) {
         save()
     }
 
-    fun setAppearance(v: Appearance) {
-        appearance = v
+    /** The look in use, the unsaved custom look and the saved looks, written together. */
+    fun setLooks(key: String, custom: Appearance, saved: List<SavedLook>) {
+        look = key
+        appearance = custom
+        savedLooks = saved
         save()
     }
 
@@ -137,20 +135,10 @@ class Store(context: Context) {
                     .put("testDay", drivePrefs.testDay),
             )
             .put("show", JSONObject().put("idle", showPrefs.idle).put("secs", showPrefs.secs))
+            .put("appearance", writeAppearance(appearance))
             .put(
-                "appearance",
-                JSONObject().also { a ->
-                    appearance.page?.let { a.put("page", it) }
-                    appearance.panel?.let { a.put("panel", it) }
-                    appearance.accent?.let { a.put("accent", it) }
-                    appearance.rounded?.let { a.put("rounded", it) }
-                    appearance.shadow?.let { a.put("shadow", it) }
-                    appearance.solidChips?.let { a.put("solidChips", it) }
-                    a.put("base", appearance.base)
-                    a.put("font", appearance.font)
-                    a.put("bodyFont", appearance.bodyFont)
-                    a.put("textScale", appearance.textScale.toDouble())
-                },
+                "savedLooks",
+                JSONArray(savedLooks.map { JSONObject().put("id", it.id).put("name", it.name).put("look", writeAppearance(it.a)) }),
             )
             .put(
                 "cal",
@@ -167,6 +155,36 @@ class Store(context: Context) {
             file.writeText(o.toString(2))
             tmp.delete()
         }
+    }
+
+    private fun readAppearance(d: JSONObject): Appearance {
+        fun color(k: String) = if (d.has(k)) d.optLong(k).takeIf { it != 0L } else null
+        fun flag(k: String) = if (d.has(k)) d.optBoolean(k) else null
+        return Appearance(
+            page = color("page"),
+            panel = color("panel"),
+            accent = color("accent"),
+            rounded = flag("rounded"),
+            shadow = flag("shadow"),
+            solidChips = flag("solidChips"),
+            base = d.optString("base", "chalk").takeIf { it == "chalk" || it == "paper" } ?: "chalk",
+            font = d.optString("font", "chalk").takeIf { it in listOf("chalk", "clean", "serif", "plain") } ?: "chalk",
+            bodyFont = d.optString("bodyFont", "rounded").takeIf { it in listOf("rounded", "serif", "plain") } ?: "rounded",
+            textScale = d.optDouble("textScale", 1.0).toFloat().coerceIn(0.8f, 1.5f),
+        )
+    }
+
+    private fun writeAppearance(v: Appearance) = JSONObject().also { a ->
+        v.page?.let { a.put("page", it) }
+        v.panel?.let { a.put("panel", it) }
+        v.accent?.let { a.put("accent", it) }
+        v.rounded?.let { a.put("rounded", it) }
+        v.shadow?.let { a.put("shadow", it) }
+        v.solidChips?.let { a.put("solidChips", it) }
+        a.put("base", v.base)
+        a.put("font", v.font)
+        a.put("bodyFont", v.bodyFont)
+        a.put("textScale", v.textScale.toDouble())
     }
 
     companion object {
